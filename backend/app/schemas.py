@@ -1,0 +1,124 @@
+from datetime import datetime
+from typing import Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+Gender = Literal["male", "female", "other"]
+GenderPref = Literal["any", "male", "female"]
+
+
+class SignupIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    email: EmailStr
+    password: str = Field(min_length=6)
+    gender: Gender
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+
+
+class ProfileUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    gender: Optional[Gender] = None
+
+
+class AvailabilityIn(BaseModel):
+    is_available: bool
+
+
+class ReviewOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    rating: int
+    comment: str
+    created_at: datetime
+    reviewer_name: Optional[str] = None
+
+
+class UserOut(BaseModel):
+    id: int
+    name: str
+    email: EmailStr
+    gender: str
+    is_available: bool
+    avg_rating: Optional[float]
+    review_count: int
+    reviews: list[ReviewOut] = []
+
+
+class RideIn(BaseModel):
+    start_name: str = Field(min_length=1, max_length=255)
+    start_lat: float = Field(ge=-90, le=90)
+    start_lng: float = Field(ge=-180, le=180)
+    end_name: str = Field(min_length=1, max_length=255)
+    end_lat: float = Field(ge=-90, le=90)
+    end_lng: float = Field(ge=-180, le=180)
+    start_radius_km: float = Field(default=2.0, gt=0, le=50)
+    end_radius_km: float = Field(default=2.0, gt=0, le=50)
+    gender_pref: GenderPref = "any"
+    polyline: list[list[float]] = []
+
+
+class RideOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    start_name: str
+    start_lat: float
+    start_lng: float
+    end_name: str
+    end_lat: float
+    end_lng: float
+    start_radius_km: float
+    end_radius_km: float
+    gender_pref: str
+    polyline: list
+    is_active: bool
+    created_at: datetime
+
+
+class MatchOut(BaseModel):
+    """Anonymised match: no name / user id exposed (FR-04)."""
+    ride_id: int
+    start_name: str
+    end_name: str
+    start_lat: float
+    start_lng: float
+    end_lat: float
+    end_lng: float
+    polyline: list
+    avg_rating: Optional[float]
+    review_count: int
+    start_distance_km: float
+    end_distance_km: float
+
+
+class RequestIn(BaseModel):
+    from_ride_id: int
+
+
+class RequestStatusIn(BaseModel):
+    status: Literal["accepted", "rejected", "completed"]
+
+
+class RequestOut(BaseModel):
+    id: int
+    status: str
+    direction: Literal["incoming", "outgoing"]
+    ride_id: int
+    from_ride_id: int
+    other_start_name: str
+    other_end_name: str
+    other_avg_rating: Optional[float]
+    # Revealed only after the request is accepted
+    other_user_id: Optional[int] = None
+    other_name: Optional[str] = None
+    other_gender: Optional[str] = None
+    created_at: datetime
+
+
+class ReviewIn(BaseModel):
+    reviewee_id: int
+    rating: int = Field(ge=1, le=5)
+    comment: str = Field(default="", max_length=1000)

@@ -1,0 +1,9 @@
+{
+  "appId": "com.varashare.app",
+  "appName": "VaraShare",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  }
+}
