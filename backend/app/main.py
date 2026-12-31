@@ -4,10 +4,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from .database import Base, engine
 from .routers import auth, rides, signaling, users
 
-Base.metadata.create_all(bind=engine)
+# Schema changes are managed by Alembic migrations (`alembic upgrade head`),
+# not Base.metadata.create_all on startup.
 
 app = FastAPI(title="VaraShare API", version="1.0.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])

@@ -1,0 +1,14 @@
+VaraShare Alembic migrations
+
+Configuration:
+- `env.py` loads `DATABASE_URL` from `app.config.settings` (reads `backend/.env` or environment variables).
+- `target_metadata` is `Base.metadata` with all models imported from `app.models`.
+
+Workflow after editing `app/models.py` (from `backend/`, with `.venv` activated or via `.venv/bin/alembic`):
+  alembic revision --autogenerate -m "describe schema change"
+  alembic upgrade head
+
+Other useful commands:
+  alembic current   # show current revision in the database
+  alembic check     # verify models and database schema have no pending diffs
+  alembic history   # list migrations
