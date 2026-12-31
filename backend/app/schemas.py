@@ -3,7 +3,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
-Gender = Literal["male", "female", "other"]
+Gender = Literal["male", "female", "other", "prefer_not_to_say"]
 GenderPref = Literal["any", "male", "female"]
 PhoneStr = str
 
@@ -24,7 +24,7 @@ class TokenOut(BaseModel):
 class ProfileUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=100)
     phone: Optional[str] = Field(default=None, min_length=7, max_length=20, pattern=r"^\+?[0-9\s\-()]{7,20}$")
-    gender: Optional[Gender] = None
+    gender: Gender  # required (422 on missing/blank/None/invalid)
 
 
 class AvailabilityIn(BaseModel):
@@ -46,9 +46,12 @@ class UserOut(BaseModel):
     email: EmailStr
     phone: str
     gender: str
+    avatar_url: Optional[str] = None
     is_available: bool
     avg_rating: Optional[float]
     review_count: int
+    completed_rides_count: int = 0
+    created_at: datetime
     reviews: list[ReviewOut] = []
 
 
@@ -95,6 +98,10 @@ class MatchOut(BaseModel):
     end_lng: float
     polyline: list
     departure_time: Optional[datetime] = None
+    avatar_url: Optional[str] = None
+    gender: Optional[str] = None
+    owner_created_at: Optional[datetime] = None
+    completed_rides_count: int = 0
     avg_rating: Optional[float]
     review_count: int
     start_distance_km: float
@@ -123,6 +130,9 @@ class RequestOut(BaseModel):
     completion_requested_by: Optional[int] = None
     completion_requested_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
+    other_avatar_url: Optional[str] = None
+    other_created_at: Optional[datetime] = None
+    other_completed_rides_count: int = 0
     # Revealed only after the request is accepted
     other_user_id: Optional[int] = None
     other_name: Optional[str] = None

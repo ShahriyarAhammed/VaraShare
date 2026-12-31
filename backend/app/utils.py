@@ -1,7 +1,7 @@
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from .models import Review
+from .models import Review, RideRequest
 
 
 def first_review_ids_subq(user_id: int):
@@ -20,3 +20,13 @@ def rating_stats(db: Session, user_id: int) -> tuple[float | None, int]:
         .where(Review.id.in_(first_review_ids_subq(user_id)))
     ).one()
     return (round(float(avg), 2) if avg is not None else None), int(cnt)
+
+
+def completed_rides_count(db: Session, user_id: int) -> int:
+    """Completed RideRequests where user participated (as requester or ride owner)."""
+    return int(db.scalar(
+        select(func.count(RideRequest.id)).where(
+            or_(RideRequest.owner_id == user_id, RideRequest.requester_id == user_id),
+            RideRequest.status == "completed",
+        )
+    ) or 0)

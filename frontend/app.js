@@ -14,6 +14,110 @@ const telHref = (phone) => {
   return cleaned ? `tel:${cleaned}` : "";
 };
 
+const GENDER_LABELS = {
+  male: "Male",
+  female: "Female",
+  other: "Other",
+  prefer_not_to_say: "Prefer not to say",
+};
+const genderLabel = (g) => GENDER_LABELS[g] || (g ? String(g) : "Not specified");
+const fmtDate = (iso) => {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" });
+};
+
+function initialsOf(name) {
+  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "";
+  return parts.slice(0, 2).map((w) => w[0].toUpperCase()).join("");
+}
+
+const PERSON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 20a8 8 0 0 1 16 0"></path></svg>`;
+
+function safeAvatarSrc(url) {
+  const u = String(url || "").trim();
+  return /^(data:image\/(jpeg|png|webp);base64,|https?:\/\/|\/)/i.test(u) ? u : "";
+}
+
+function avatarHtml(url, name, sizeCls = "") {
+  const src = safeAvatarSrc(url);
+  const init = initialsOf(name);
+  const fallback = init ? esc(init) : PERSON_SVG;
+  return `<span class="avatar ${sizeCls}"><span class="avatar-fallback">${fallback}</span>${src ? `<img src="${esc(src)}" alt="${init ? esc(name) : "Profile photo"}" loading="lazy" onerror="this.remove()" />` : ""}</span>`;
+}
+
+function trustBlockHtml({ url, name, gender, createdAt, completed, large = false }) {
+  return `<div class="trust-block${large ? " first" : ""}">
+    ${avatarHtml(url, name, large ? "lg" : "")}
+    <div class="trust-info">
+      ${name ? `<div class="trust-name">${esc(name)}</div>` : ""}
+      <div class="trust-chips">
+        <span class="trust-chip">${esc(genderLabel(gender))}</span>
+        <span class="trust-chip">✅ ${Number(completed || 0)} completed ${Number(completed) === 1 ? "ride" : "rides"}</span>
+      </div>
+      <div class="trust-since">Member since ${esc(fmtDate(createdAt))}</div>
+    </div>
+  </div>`;
+}
+
+/* Client-side avatar compression: resize to max ~360px, JPEG, target < 150 KB */
+const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+async function loadDrawable(file) {
+  if (window.createImageBitmap) {
+    try { return await createImageBitmap(file); } catch {}
+  }
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Could not read image file")); };
+    img.src = url;
+  });
+}
+
+function dataUrlBytes(dataUrl) {
+  const b64 = String(dataUrl).split(",")[1] || "";
+  return Math.floor((b64.length * 3) / 4);
+}
+
+async function compressAvatar(file, maxDim = 360, targetBytes = 150 * 1024) {
+  if (!file || !ALLOWED_IMAGE_TYPES.includes((file.type || "").toLowerCase())) {
+    throw new Error("Only JPEG, PNG, or WEBP images are allowed");
+  }
+  const drawable = await loadDrawable(file);
+  const w0 = drawable.width || drawable.naturalWidth;
+  const h0 = drawable.height || drawable.naturalHeight;
+  if (!w0 || !h0) {
+    if (drawable.close) drawable.close();
+    throw new Error("Invalid image dimensions");
+  }
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d");
+  try {
+    const passes = [[maxDim, [0.85, 0.75, 0.65]], [300, [0.75, 0.6, 0.45]], [220, [0.6, 0.45]]];
+    for (const [dim, qualities] of passes) {
+      const scale = Math.min(1, dim / Math.max(w0, h0));
+      canvas.width = Math.max(1, Math.round(w0 * scale));
+      canvas.height = Math.max(1, Math.round(h0 * scale));
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(drawable, 0, 0, canvas.width, canvas.height);
+      for (const q of qualities) {
+        const dataUrl = canvas.toDataURL("image/jpeg", q);
+        if (dataUrlBytes(dataUrl) <= targetBytes) return dataUrl;
+      }
+    }
+    return canvas.toDataURL("image/jpeg", 0.4);
+  } finally {
+    if (drawable.close) drawable.close();
+  }
+}
+
+async function uploadAvatarDataUrl(dataUrl) {
+  return api("/api/users/me/avatar", { method: "POST", json: { data_url: dataUrl } });
+}
+
 let token = localStorage.getItem("token");
 let me = null;
 let requestsUnread = 0;
@@ -155,8 +259,10 @@ $("#login-form").onsubmit = async (e) => {
 
 $("#signup-form").onsubmit = async (e) => {
   e.preventDefault();
+  const payload = Object.fromEntries(new FormData(e.target));
+  if (!payload.gender) { $("#auth-error").textContent = "Please select your gender."; return; }
   try {
-    const r = await api("/api/auth/signup", { method: "POST", json: Object.fromEntries(new FormData(e.target)) });
+    const r = await api("/api/auth/signup", { method: "POST", json: payload });
     setToken(r.access_token);
   } catch (err) { $("#auth-error").textContent = err.message; }
 };
@@ -185,8 +291,12 @@ async function loadMe() {
 async function loadProfile() {
   await loadMe();
   const f = $("#profile-form");
-  f.name.value = me.name; f.phone.value = me.phone || ""; f.gender.value = me.gender;
-  $("#profile-rating").innerHTML = `<b>${esc(me.email)}</b><br>📞 ${esc(me.phone || "No phone")}<br>Rating: ${stars(me.avg_rating)} (${me.review_count} reviews)`;
+  f.name.value = me.name; f.phone.value = me.phone || ""; f.gender.value = me.gender || "";
+  $("#profile-trust").innerHTML = trustBlockHtml({
+    url: me.avatar_url, name: me.name, gender: me.gender,
+    createdAt: me.created_at, completed: me.completed_rides_count, large: true,
+  });
+  $("#profile-rating").innerHTML = `<b>${esc(me.email)}</b><br>📞 ${esc(me.phone || "No phone")}<br>Gender: ${esc(genderLabel(me.gender))} · Member since ${esc(fmtDate(me.created_at))}<br>Completed rides: <b>${Number(me.completed_rides_count || 0)}</b><br>Rating: ${stars(me.avg_rating)} (${me.review_count} reviews)`;
   $("#profile-reviews").innerHTML = me.reviews.length ? me.reviews.map(reviewHtml).join("") : '<li class="muted">No reviews yet.</li>';
 }
 
@@ -195,10 +305,36 @@ const reviewHtml = (r) => `<li>${stars(r.rating)}<br>${esc(r.comment) || "<i cla
 
 $("#profile-form").onsubmit = async (e) => {
   e.preventDefault();
+  const f = e.target;
+  const name = f.name.value.trim();
+  const phone = f.phone.value.trim();
+  const gender = f.gender.value;
+  if (!name) { toast("Name cannot be empty"); return; }
+  if (!gender) { toast("Please select your gender"); return; }
   try {
-    await api("/api/users/me", { method: "PATCH", json: Object.fromEntries(new FormData(e.target)) });
+    await api("/api/users/me", { method: "PATCH", json: { name, phone, gender } });
     toast("Profile saved"); loadProfile();
   } catch (err) { toast(err.message); }
+};
+
+$("#profile-avatar-input").onchange = async (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  const status = $("#avatar-status");
+  try {
+    status.textContent = "Compressing…";
+    const dataUrl = await compressAvatar(file);
+    status.textContent = "Uploading…";
+    await uploadAvatarDataUrl(dataUrl);
+    await loadProfile();
+    status.textContent = "";
+    toast("Profile photo updated");
+  } catch (err) {
+    status.textContent = "";
+    toast("Photo upload failed: " + err.message, 4000);
+  } finally {
+    e.target.value = "";
+  }
 };
 
 $("#availability").onchange = async (e) => {
@@ -418,6 +554,7 @@ async function loadMatches() {
     const ms = await api(`/api/rides/${selectedRide}/matches`);
     $("#matches").innerHTML = ms.length ? ms.map((m) => `
       <li data-id="${m.ride_id}">
+        ${trustBlockHtml({ url: m.avatar_url, name: null, gender: m.gender, createdAt: m.owner_created_at, completed: m.completed_rides_count })}
         <div>🟢 ${esc(m.start_name)}</div><div>🔴 ${esc(m.end_name)}</div>
         <div class="muted">🕒 ${esc(fmtWhen(m.departure_time))}</div>
         <div>${stars(m.avg_rating)} <span class="muted">(${m.review_count})</span></div>
@@ -470,10 +607,10 @@ async function loadRequests() {
     return `
     <li data-id="${r.id}">
       <span class="badge ${r.status}">${r.status}</span> <span class="muted">${r.direction}</span>
+      ${trustBlockHtml({ url: r.other_avatar_url, name: r.other_name, gender: r.other_gender, createdAt: r.other_created_at, completed: r.other_completed_rides_count })}
       <div>🟢 ${esc(r.other_start_name)}</div><div>🔴 ${esc(r.other_end_name)}</div>
       <div class="muted">🕒 ${esc(fmtWhen(r.other_departure_time))}</div>
       <div>${stars(r.other_avg_rating)}</div>
-      ${r.other_name ? `<div>👤 <b>${esc(r.other_name)}</b> (${esc(r.other_gender)})</div>` : ""}
       ${r.other_phone ? `<div>📞 ${esc(r.other_phone)}</div>` : ""}
       <div class="row">
         ${r.direction === "incoming" && r.status === "pending" ? `<button class="btn small" data-act="accepted">Accept</button><button class="btn small" data-act="rejected">Reject</button>` : ""}

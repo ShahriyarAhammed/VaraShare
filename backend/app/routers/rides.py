@@ -10,7 +10,7 @@ from ..matching import gender_ok, route_match, time_ok
 from ..models import Report, Review, Ride, RideRequest, User
 from ..schemas import (MatchOut, ReportIn, RequestIn, RequestOut, RequestStatusIn, ReviewOut, RideIn, RideOut)
 from ..security import get_current_user
-from ..utils import first_review_ids_subq, rating_stats
+from ..utils import completed_rides_count, first_review_ids_subq, rating_stats
 from .signaling import notify_user
 
 router = APIRouter(prefix="/api", tags=["rides"])
@@ -67,6 +67,9 @@ def matches(ride_id: int, user: User = Depends(get_current_user), db: Session = 
                             start_lat=ride.start_lat, start_lng=ride.start_lng,
                             end_lat=ride.end_lat, end_lng=ride.end_lng, polyline=ride.polyline,
                             departure_time=ride.departure_time,
+                            avatar_url=owner.avatar_url, gender=owner.gender,
+                            owner_created_at=owner.created_at,
+                            completed_rides_count=completed_rides_count(db, owner.id),
                             avg_rating=avg, review_count=cnt,
                             start_distance_km=round(ds, 2), end_distance_km=round(de, 2)))
     out.sort(key=lambda m: m.start_distance_km + m.end_distance_km)
@@ -150,10 +153,13 @@ def list_requests(user: User = Depends(get_current_user), db: Session = Depends(
             completion_requested_by=r.completion_requested_by,
             completion_requested_at=r.completion_requested_at,
             completed_at=r.completed_at,
+            other_avatar_url=other.avatar_url,
+            other_created_at=other.created_at,
+            other_completed_rides_count=completed_rides_count(db, other.id),
             created_at=r.created_at,
             other_user_id=other.id if revealed else None,
             other_name=other.name if revealed else None,
-            other_gender=other.gender if revealed else None,
+            other_gender=other.gender,
             other_phone=other.phone if revealed else None))
     return out
 

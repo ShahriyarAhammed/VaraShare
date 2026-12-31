@@ -17,7 +17,8 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     phone: Mapped[str] = mapped_column(String(20), nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255))
-    gender: Mapped[str] = mapped_column(String(10))  # male | female | other
+    gender: Mapped[str] = mapped_column(String(20), nullable=False)  # male | female | other | prefer_not_to_say
+    avatar_url: Mapped[str | None] = mapped_column(Text, nullable=True)  # URL or size-capped data URI
     is_available: Mapped[bool] = mapped_column(Boolean, default=True)
     is_flagged: Mapped[bool] = mapped_column(Boolean, default=False)
     is_suspended: Mapped[bool] = mapped_column(Boolean, default=False)

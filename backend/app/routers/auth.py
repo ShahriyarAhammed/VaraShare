@@ -13,6 +13,8 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 @router.post("/signup", response_model=TokenOut, status_code=201)
 def signup(data: SignupIn, db: Session = Depends(get_db)):
+    if not data.name.strip():
+        raise HTTPException(422, "Name cannot be blank")
     email = data.email.lower()
     if db.scalar(select(User).where(User.email == email)):
         raise HTTPException(400, "Email already registered")
