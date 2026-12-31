@@ -1,0 +1,542 @@
+/* VaraShare frontend */
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => document.querySelectorAll(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const stars = (r) => r == null ? "No ratings" : `<span class="stars">${"★".repeat(Math.round(r))}${"☆".repeat(5 - Math.round(r))}</span> ${r}`;
+
+let token = localStorage.getItem("token");
+let me = null;
+
+function toast(msg) {
+  const t = $("#toast"); t.textContent = msg; t.classList.add("show");
+  setTimeout(() => t.classList.remove("show"), 2500);
+}
+
+// When packaged as an APK the page is not served by the backend, so the server URL is configurable.
+const IS_NATIVE = !!window.Capacitor?.isNativePlatform?.();
+let API_BASE = IS_NATIVE ? (localStorage.getItem("apiBase") || "") : "";
+if (IS_NATIVE) {
+  $("#server-field").classList.remove("hidden");
+  $("#server-url").value = API_BASE;
+  $("#server-url").onchange = (e) => {
+    API_BASE = e.target.value.trim().replace(/\/+$/, "");
+    localStorage.setItem("apiBase", API_BASE);
+  };
+}
+
+async function api(path, opts = {}) {
+  const headers = opts.headers || {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (opts.json) { headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(opts.json); }
+  const res = await fetch(API_BASE + path, { ...opts, headers });
+  if (res.status === 401 && token) { logout(); throw new Error("Session expired"); }
+  if (res.status === 204) return null;
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const d = data.detail;
+    throw new Error(Array.isArray(d) ? d.map((x) => x.msg).join(", ") : d || "Request failed");
+  }
+  return data;
+}
+
+/* ---------------- AUTH (FR-01) ---------------- */
+$$(".tab").forEach((t) => t.onclick = () => {
+  $$(".tab").forEach((x) => x.classList.toggle("active", x === t));
+  $("#login-form").classList.toggle("hidden", t.dataset.tab !== "login");
+  $("#signup-form").classList.toggle("hidden", t.dataset.tab !== "signup");
+  $("#auth-error").textContent = "";
+});
+
+$("#login-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const body = new URLSearchParams({ username: f.get("email"), password: f.get("password") });
+  try {
+    const r = await api("/api/auth/login", { method: "POST", body });
+    setToken(r.access_token);
+  } catch (err) { $("#auth-error").textContent = err.message; }
+};
+
+$("#signup-form").onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    const r = await api("/api/auth/signup", { method: "POST", json: Object.fromEntries(new FormData(e.target)) });
+    setToken(r.access_token);
+  } catch (err) { $("#auth-error").textContent = err.message; }
+};
+
+function setToken(t) { token = t; localStorage.setItem("token", t); boot(); }
+function logout() { token = null; localStorage.removeItem("token"); if (ws) ws.close(); location.reload(); }
+$("#logout").onclick = logout;
+
+/* ---------------- NAV ---------------- */
+$$(".nav").forEach((n) => n.onclick = () => {
+  const view = n.dataset.view;
+  $$(".nav").forEach((x) => x.classList.toggle("active", x.dataset.view === view));
+  ["post", "requests", "reviews", "profile"].forEach((v) => $(`#panel-${v}`).classList.toggle("hidden", v !== view));
+  if (view === "requests") loadRequests();
+  if (view === "reviews") loadReviewsPage();
+  if (view === "profile") loadProfile();
+});
+
+/* ---------------- PROFILE & AVAILABILITY (FR-01, FR-06) ---------------- */
+async function loadMe() {
+  me = await api("/api/users/me");
+  $("#availability").checked = me.is_available;
+  $(".switch span").textContent = me.is_available ? "Available" : "Unavailable";
+}
+
+async function loadProfile() {
+  await loadMe();
+  const f = $("#profile-form");
+  f.name.value = me.name; f.gender.value = me.gender;
+  $("#profile-rating").innerHTML = `<b>${esc(me.email)}</b><br>Rating: ${stars(me.avg_rating)} (${me.review_count} reviews)`;
+  $("#profile-reviews").innerHTML = me.reviews.length ? me.reviews.map(reviewHtml).join("") : '<li class="muted">No reviews yet.</li>';
+}
+
+const reviewHtml = (r) => `<li>${stars(r.rating)}<br>${esc(r.comment) || "<i class='muted'>No comment</i>"}
+  <div class="muted">${r.reviewer_name ? "by " + esc(r.reviewer_name) + " · " : ""}${new Date(r.created_at).toLocaleDateString()}</div></li>`;
+
+$("#profile-form").onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    await api("/api/users/me", { method: "PATCH", json: Object.fromEntries(new FormData(e.target)) });
+    toast("Profile saved"); loadProfile();
+  } catch (err) { toast(err.message); }
+};
+
+$("#availability").onchange = async (e) => {
+  try {
+    await api("/api/users/me/availability", { method: "PATCH", json: { is_available: e.target.checked } });
+    await loadMe();
+    toast(me.is_available ? "You are now available" : "Availability OFF — incoming requests blocked");
+  } catch (err) { toast(err.message); e.target.checked = !e.target.checked; }
+};
+
+/* ---------------- MAP (FR-02, FR-03) ---------------- */
+const map = L.map("map").setView([23.8103, 90.4125], 12);
+// Free, keyless tile servers — automatically falls back if one fails/blocks.
+const TILE_SOURCES = [
+  ["https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap contributors" }],
+  ["https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png", { subdomains: "abc", maxZoom: 19, attribution: "&copy; OpenStreetMap France" }],
+  ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "Tiles &copy; Esri" }],
+];
+let tileIdx = 0, tileErrors = 0, tileLayer = null;
+function loadTiles() {
+  if (tileLayer) map.removeLayer(tileLayer);
+  const [url, opts] = TILE_SOURCES[tileIdx];
+  tileErrors = 0;
+  tileLayer = L.tileLayer(url, opts).addTo(map);
+  tileLayer.on("tileerror", () => {
+    if (++tileErrors > 4 && tileIdx < TILE_SOURCES.length - 1) { tileIdx++; loadTiles(); }
+  });
+}
+loadTiles();
+// The map is created while hidden (login screen) — recompute size whenever its container changes.
+new ResizeObserver(() => map.invalidateSize()).observe($("#map"));
+
+const pin = (fill, ring) => L.divIcon({ className: "", iconSize: [22, 22], iconAnchor: [11, 11],
+  html: `<div style="box-sizing:border-box;width:22px;height:22px;border-radius:50%;background:${fill};border:4px solid ${ring};box-shadow:0 2px 6px rgba(31,36,51,.35)"></div>` });
+const startIcon = pin("#FFFFFF", "#4F46E5");
+const endIcon = pin("#E5484D", "#FFFFFF");
+const points = { start: null, end: null };
+const markers = { start: null, end: null };
+let routeLine = null, radiusCircles = [], polyline = [], matchLayers = L.layerGroup().addTo(map);
+let pickMode = null;
+
+function setPoint(which, lat, lng, name) {
+  points[which] = { lat, lng, name };
+  $(`#${which}-input`).value = name;
+  if (markers[which]) map.removeLayer(markers[which]);
+  markers[which] = L.marker([lat, lng], { icon: which === "start" ? startIcon : endIcon, draggable: true })
+    .addTo(map).bindTooltip(name);
+  markers[which].on("dragend", async (ev) => {
+    const { lat, lng } = ev.target.getLatLng();
+    setPoint(which, lat, lng, (await reverseGeocode(lat, lng)) || points[which].name);
+  });
+  drawRoute();
+}
+
+async function reverseGeocode(lat, lng) {
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=17`);
+    const d = await r.json();
+    return d.name || (d.display_name || "").split(",").slice(0, 2).join(",");
+  } catch { return null; }
+}
+
+// Place search
+function setupSearch(which) {
+  const input = $(`#${which}-input`), list = $(`#${which}-sugg`);
+  let timer;
+  input.oninput = () => {
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if (q.length < 3) { list.innerHTML = ""; return; }
+    timer = setTimeout(async () => {
+      const c = map.getCenter();
+      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=6&q=${encodeURIComponent(q)}&viewbox=${c.lng - 1},${c.lat + 1},${c.lng + 1},${c.lat - 1}`);
+      const items = await r.json();
+      list.innerHTML = items.length
+        ? items.map((i, k) => `<li data-k="${k}">${esc(i.display_name)}</li>`).join("")
+        : `<li data-none>Not found — use "Choose on Map"</li>`;
+      list.querySelectorAll("li[data-k]").forEach((li) => li.onclick = () => {
+        const i = items[li.dataset.k];
+        setPoint(which, +i.lat, +i.lon, i.display_name.split(",").slice(0, 2).join(","));
+        map.setView([+i.lat, +i.lon], 14);
+        list.innerHTML = "";
+      });
+      list.querySelector("li[data-none]")?.addEventListener("click", () => startPick(which));
+    }, 400);
+  };
+  input.onblur = () => setTimeout(() => (list.innerHTML = ""), 200);
+}
+setupSearch("start"); setupSearch("end");
+
+// "Choose on Map" — custom name, saved only with this ride
+function startPick(which) {
+  pickMode = which;
+  map.getContainer().style.cursor = "crosshair";
+  toast(`Click on the map to set the ${which === "start" ? "starting point" : "destination"}`);
+}
+$$("[data-pick]").forEach((b) => b.onclick = () => startPick(b.dataset.pick));
+
+map.on("click", async (e) => {
+  if (!pickMode) return;
+  const which = pickMode; pickMode = null;
+  map.getContainer().style.cursor = "";
+  const suggested = (await reverseGeocode(e.latlng.lat, e.latlng.lng)) || "";
+  openModal(`
+    <h3>Name this location</h3>
+    <p class="muted">This custom name is saved only for this ride.</p>
+    <input id="custom-name" value="${esc(suggested)}" placeholder="e.g. Gate 2, My Office" />
+    <div class="row"><button class="btn primary" id="cn-ok">Use this location</button>
+    <button class="btn" id="cn-cancel">Cancel</button></div>`);
+  $("#custom-name").focus();
+  $("#cn-cancel").onclick = closeModal;
+  $("#cn-ok").onclick = () => {
+    const name = $("#custom-name").value.trim();
+    if (!name) return;
+    setPoint(which, e.latlng.lat, e.latlng.lng, name);
+    closeModal();
+  };
+});
+
+["start", "end"].forEach((w) => $(`#${w}-radius`).oninput = (e) => {
+  $(`#${w}-radius-val`).textContent = e.target.value; drawRadius();
+});
+
+function drawRadius() {
+  radiusCircles.forEach((c) => map.removeLayer(c)); radiusCircles = [];
+  ["start", "end"].forEach((w) => points[w] && radiusCircles.push(
+    L.circle([points[w].lat, points[w].lng], { radius: +$(`#${w}-radius`).value * 1000, color: w === "start" ? "#4F46E5" : "#E5484D", weight: 1, fillOpacity: .08 }).addTo(map)));
+}
+
+async function drawRoute() {
+  drawRadius();
+  if (!points.start || !points.end) return;
+  const { start: s, end: e } = points;
+  try {
+    const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${s.lng},${s.lat};${e.lng},${e.lat}?overview=full&geometries=geojson`);
+    const d = await r.json();
+    const route = d.routes[0];
+    polyline = route.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+    $("#route-info").textContent = `Distance: ${(route.distance / 1000).toFixed(1)} km · ~${Math.round(route.duration / 60)} min`;
+  } catch {
+    polyline = [[s.lat, s.lng], [e.lat, e.lng]];
+    $("#route-info").textContent = "Routing unavailable — showing straight line.";
+  }
+  if (routeLine) map.removeLayer(routeLine);
+  routeLine = L.featureGroup([
+    L.polyline(polyline, { color: "#FFFFFF", weight: 9, opacity: 1 }),
+    L.polyline(polyline, { color: "#4F46E5", weight: 5, opacity: 1 }),
+  ]).addTo(map);
+  map.fitBounds(routeLine.getBounds(), { padding: [40, 40] });
+}
+
+// Downsample polyline to keep payload small (~200 points)
+const simplify = (pts, max = 200) => pts.length <= max ? pts : pts.filter((_, i) => i % Math.ceil(pts.length / max) === 0).concat([pts[pts.length - 1]]);
+
+/* ---------------- RIDES & MATCHES (FR-02, FR-04, FR-05) ---------------- */
+let selectedRide = null;
+
+$("#post-ride").onclick = async () => {
+  $("#post-error").textContent = "";
+  if (!points.start || !points.end) { $("#post-error").textContent = "Select both starting point and destination."; return; }
+  const body = {
+    start_name: points.start.name, start_lat: points.start.lat, start_lng: points.start.lng,
+    end_name: points.end.name, end_lat: points.end.lat, end_lng: points.end.lng,
+    start_radius_km: +$("#start-radius").value, end_radius_km: +$("#end-radius").value,
+    gender_pref: $("#gender-pref").value, polyline: simplify(polyline),
+  };
+  try {
+    const ride = await api("/api/rides", { method: "POST", json: body });
+    toast("Route posted");
+    await loadMyRides();
+    selectRide(ride.id);
+  } catch (err) { $("#post-error").textContent = err.message; }
+};
+
+let myRides = [];
+async function loadMyRides() {
+  myRides = (await api("/api/rides/mine")).filter((r) => r.is_active);
+  $("#my-rides").innerHTML = myRides.length ? myRides.map((r) => `
+    <li data-id="${r.id}" class="${r.id === selectedRide ? "selected" : ""}">
+      <b>${esc(r.start_name)}</b> → <b>${esc(r.end_name)}</b>
+      <div class="muted">Start ±${r.start_radius_km} km · Dest ±${r.end_radius_km} km · pref: ${r.gender_pref}</div>
+      <div class="row"><button class="btn small" data-act="sel">Show matches</button>
+      <button class="btn small" data-act="del">Remove</button></div></li>`).join("")
+    : '<li class="muted">No active routes.</li>';
+  $$("#my-rides li[data-id]").forEach((li) => {
+    li.querySelector("[data-act=sel]").onclick = () => selectRide(+li.dataset.id);
+    li.querySelector("[data-act=del]").onclick = async () => {
+      await api(`/api/rides/${li.dataset.id}`, { method: "DELETE" });
+      if (selectedRide === +li.dataset.id) { selectedRide = null; $("#matches").innerHTML = ""; matchLayers.clearLayers(); }
+      loadMyRides();
+    };
+  });
+}
+
+async function selectRide(id) {
+  selectedRide = id;
+  const ride = myRides.find((r) => r.id === id);
+  if (ride) {
+    ["start", "end"].forEach((w) => { $(`#${w}-radius`).value = ride[`${w}_radius_km`]; $(`#${w}-radius-val`).textContent = ride[`${w}_radius_km`]; });
+    $("#gender-pref").value = ride.gender_pref;
+    points.start = null; points.end = null;
+    setPoint("start", ride.start_lat, ride.start_lng, ride.start_name);
+    points.end = null;
+    setPoint("end", ride.end_lat, ride.end_lng, ride.end_name);
+  }
+  $$("#my-rides li").forEach((li) => li.classList.toggle("selected", +li.dataset.id === id));
+  await loadMatches();
+}
+
+async function loadMatches() {
+  if (!selectedRide) return;
+  matchLayers.clearLayers();
+  try {
+    const ms = await api(`/api/rides/${selectedRide}/matches`);
+    $("#matches").innerHTML = ms.length ? ms.map((m) => `
+      <li data-id="${m.ride_id}">
+        <div>🟢 ${esc(m.start_name)}</div><div>🔴 ${esc(m.end_name)}</div>
+        <div>${stars(m.avg_rating)} <span class="muted">(${m.review_count})</span></div>
+        <div class="muted">Start ${m.start_distance_km} km · End ${m.end_distance_km} km away</div>
+        <div class="row"><button class="btn small" data-act="rev">View Reviews</button>
+        <button class="btn small" data-act="show">Show on map</button>
+        <button class="btn small" data-act="req">Send Request</button></div></li>`).join("")
+      : '<li class="muted">No matching users found yet. Try a larger radius.</li>';
+    ms.forEach((m) => matchLayers.addLayer(L.polyline(m.polyline.length ? m.polyline : [[m.start_lat, m.start_lng], [m.end_lat, m.end_lng]], { color: "#4F46E5", weight: 3, opacity: .6, dashArray: "6 6" })));
+    $$("#matches li[data-id]").forEach((li) => {
+      const m = ms.find((x) => x.ride_id === +li.dataset.id);
+      li.querySelector("[data-act=rev]").onclick = () => showReviews(m.ride_id);
+      li.querySelector("[data-act=show]").onclick = () => map.fitBounds([[m.start_lat, m.start_lng], [m.end_lat, m.end_lng]], { padding: [40, 40] });
+      li.querySelector("[data-act=req]").onclick = async (e) => {
+        try {
+          await api(`/api/rides/${m.ride_id}/requests`, { method: "POST", json: { from_ride_id: selectedRide } });
+          e.target.disabled = true; e.target.textContent = "Requested"; toast("Request sent");
+          sendSignal(null, { type: "notify" });
+        } catch (err) { toast(err.message); }
+      };
+    });
+  } catch (err) { $("#matches").innerHTML = `<li class="error">${esc(err.message)}</li>`; }
+}
+
+async function showReviews(rideId) {
+  const rs = await api(`/api/rides/${rideId}/reviews`);
+  openModal(`<h3>Reviews</h3><ul class="list">${rs.length ? rs.map(reviewHtml).join("") : '<li class="muted">No reviews yet.</li>'}</ul>
+    <button class="btn" onclick="closeModal()">Close</button>`);
+}
+
+/* ---------------- REQUESTS ---------------- */
+async function loadRequests() {
+  const rs = await api("/api/requests");
+  $("#requests").innerHTML = rs.length ? rs.map((r) => `
+    <li data-id="${r.id}">
+      <span class="badge ${r.status}">${r.status}</span> <span class="muted">${r.direction}</span>
+      <div>🟢 ${esc(r.other_start_name)}</div><div>🔴 ${esc(r.other_end_name)}</div>
+      <div>${stars(r.other_avg_rating)}</div>
+      ${r.other_name ? `<div>👤 <b>${esc(r.other_name)}</b> (${esc(r.other_gender)})</div>` : ""}
+      <div class="row">
+        ${r.direction === "incoming" && r.status === "pending" ? `<button class="btn small" data-act="accepted">Accept</button><button class="btn small" data-act="rejected">Reject</button>` : ""}
+        ${["accepted", "completed"].includes(r.status) ? `<button class="btn small" data-act="call">📞 Call</button><button class="btn small" data-act="review">⭐ Review</button>` : ""}
+        ${r.status === "accepted" ? `<button class="btn small" data-act="completed">Mark completed</button>` : ""}
+      </div></li>`).join("") : '<li class="muted">No requests yet.</li>';
+  $$("#requests li[data-id]").forEach((li) => {
+    const r = rs.find((x) => x.id === +li.dataset.id);
+    li.querySelectorAll("[data-act]").forEach((b) => b.onclick = async () => {
+      const act = b.dataset.act;
+      if (act === "call") return startCall(r.other_user_id, r.other_name);
+      if (act === "review") return promptReview(r.other_user_id, r.other_name);
+      try {
+        await api(`/api/requests/${r.id}`, { method: "PATCH", json: { status: act } });
+        loadRequests();
+        if (act === "accepted" || act === "completed") askAvailabilityOff();
+      } catch (err) { toast(err.message); }
+    });
+  });
+}
+
+function askAvailabilityOff() {
+  if (!me.is_available) return;
+  openModal(`<h3>Ride confirmed 🎉</h3><p>Turn your availability <b>OFF</b> to block new incoming requests?</p>
+    <div class="row"><button class="btn primary" id="av-off">Turn OFF</button><button class="btn" onclick="closeModal()">Keep ON</button></div>`);
+  $("#av-off").onclick = async () => {
+    $("#availability").checked = false;
+    $("#availability").dispatchEvent(new Event("change"));
+    closeModal();
+  };
+}
+
+/* ---------------- RATING & REVIEW (FR-07) ---------------- */
+function promptReview(userId, name) {
+  if (!userId) return;
+  let rating = 0;
+  openModal(`<h3>Rate ${esc(name || "your ride partner")}</h3>
+    <div class="star-input">${[1, 2, 3, 4, 5].map((i) => `<span data-v="${i}">★</span>`).join("")}</div>
+    <textarea id="rv-comment" rows="3" placeholder="Write a review (optional)"></textarea>
+    <p id="rv-err" class="error"></p>
+    <div class="row"><button class="btn primary" id="rv-ok">Submit</button><button class="btn" onclick="closeModal()">Skip</button></div>`);
+  $$(".star-input span").forEach((s) => s.onclick = () => {
+    rating = +s.dataset.v;
+    $$(".star-input span").forEach((x) => x.classList.toggle("on", +x.dataset.v <= rating));
+  });
+  $("#rv-ok").onclick = async () => {
+    if (!rating) { $("#rv-err").textContent = "Please choose a rating."; return; }
+    try {
+      await api("/api/reviews", { method: "POST", json: { reviewee_id: userId, rating, comment: $("#rv-comment").value } });
+      closeModal(); toast("Thanks for your review!");
+      if (!$("#panel-reviews").classList.contains("hidden")) loadReviewsPage();
+    } catch (err) { $("#rv-err").textContent = err.message; }
+  };
+}
+
+/* ---------------- RATINGS & REVIEWS PAGE ---------------- */
+async function loadReviewsPage() {
+  const [profile, partners, given] = await Promise.all([
+    api("/api/users/me"), api("/api/partners"), api("/api/reviews/given")]);
+  $("#rv-summary").innerHTML = `My rating: ${stars(profile.avg_rating)} <span class="muted">(${profile.review_count} reviews)</span>`;
+  $("#rv-partners").innerHTML = partners.length ? partners.map((p) => `
+    <li>👤 <b>${esc(p.name)}</b> ${p.reviewed ? '<span class="badge completed">reviewed</span>' : ""}
+      <div class="row"><button class="btn small" data-uid="${p.id}" data-name="${esc(p.name)}">⭐ ${p.reviewed ? "Review again" : "Rate & Review"}</button></div></li>`).join("")
+    : '<li class="muted">No ride partners yet. Accept a ride request first.</li>';
+  $$("#rv-partners [data-uid]").forEach((b) => b.onclick = () => promptReview(+b.dataset.uid, b.dataset.name));
+  $("#rv-received").innerHTML = profile.reviews.length ? profile.reviews.map(reviewHtml).join("") : '<li class="muted">No reviews yet.</li>';
+  $("#rv-given").innerHTML = given.length ? given.map((r) => `<li>To <b>${esc(r.reviewee_name)}</b>: ${stars(r.rating)}<br>${esc(r.comment)}</li>`).join("") : '<li class="muted">You have not reviewed anyone yet.</li>';
+}
+
+/* ---------------- MODAL ---------------- */
+function openModal(html) { $("#modal-body").innerHTML = html; $("#modal").classList.remove("hidden"); }
+function closeModal() { $("#modal").classList.add("hidden"); }
+window.closeModal = closeModal;
+
+/* ---------------- IN-APP VOICE CALL (WebRTC, FR-07) ---------------- */
+let ws = null, pc = null, localStream = null, callPeer = null, callPeerName = null, pendingOffer = null;
+const RTC_CFG = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] };
+
+function connectWS() {
+  const base = API_BASE ? new URL(API_BASE) : location;
+  const proto = base.protocol === "https:" ? "wss" : "ws";
+  ws = new WebSocket(`${proto}://${base.host}/ws?token=${encodeURIComponent(token)}`);
+  ws.onmessage = (e) => handleSignal(JSON.parse(e.data));
+  ws.onclose = () => { if (token) setTimeout(connectWS, 3000); };
+}
+
+function sendSignal(to, msg) {
+  if (to && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ ...msg, to }));
+}
+
+function showCall(status, incoming = false) {
+  $("#call-ui").classList.remove("hidden");
+  $("#call-status").textContent = status;
+  $("#call-accept").classList.toggle("hidden", !incoming);
+}
+
+async function createPC() {
+  pc = new RTCPeerConnection(RTC_CFG);
+  localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  localStream.getTracks().forEach((t) => pc.addTrack(t, localStream));
+  pc.onicecandidate = (e) => e.candidate && sendSignal(callPeer, { type: "ice", candidate: e.candidate });
+  pc.ontrack = (e) => { $("#remote-audio").srcObject = e.streams[0]; };
+  pc.onconnectionstatechange = () => {
+    if (pc?.connectionState === "connected") $("#call-status").textContent = `In call with ${callPeerName}`;
+    if (["failed", "disconnected"].includes(pc?.connectionState)) endCall(true);
+  };
+}
+
+async function startCall(userId, name) {
+  if (pc) return toast("Already in a call");
+  callPeer = userId; callPeerName = name;
+  try {
+    await createPC();
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    sendSignal(userId, { type: "call-offer", sdp: offer });
+    showCall(`Calling ${name}…`);
+  } catch (err) { toast("Microphone error: " + err.message); cleanupCall(); }
+}
+
+async function handleSignal(msg) {
+  switch (msg.type) {
+    case "call-offer":
+      if (pc) return sendSignal(msg.from, { type: "call-end", reason: "busy" });
+      callPeer = msg.from; callPeerName = msg.from_name; pendingOffer = msg.sdp;
+      showCall(`📞 Incoming call from ${msg.from_name}`, true);
+      break;
+    case "call-answer":
+      await pc?.setRemoteDescription(msg.sdp);
+      break;
+    case "ice":
+      try { await pc?.addIceCandidate(msg.candidate); } catch {}
+      break;
+    case "call-end":
+      if (msg.reason === "busy") toast("User is busy");
+      endCall(false);
+      break;
+    case "call-error":
+      toast(msg.reason); cleanupCall();
+      break;
+  }
+}
+
+$("#call-accept").onclick = async () => {
+  try {
+    await createPC();
+    await pc.setRemoteDescription(pendingOffer);
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    sendSignal(callPeer, { type: "call-answer", sdp: answer });
+    showCall("Connecting…");
+  } catch (err) { toast("Microphone error: " + err.message); endCall(true); }
+};
+
+$("#call-hangup").onclick = () => endCall(true);
+
+function endCall(notify) {
+  const peer = callPeer, name = callPeerName, wasConnected = !!pc;
+  if (notify && peer) sendSignal(peer, { type: "call-end" });
+  cleanupCall();
+  // Automatically prompt Rating & Review after a call ends
+  if (peer && wasConnected) promptReview(peer, name);
+}
+
+function cleanupCall() {
+  pc?.close(); pc = null;
+  localStream?.getTracks().forEach((t) => t.stop()); localStream = null;
+  callPeer = null; callPeerName = null; pendingOffer = null;
+  $("#call-ui").classList.add("hidden");
+}
+
+/* ---------------- BOOT ---------------- */
+async function boot() {
+  if (!token) return;
+  try {
+    await loadMe();
+    $("#auth-view").classList.add("hidden");
+    $("#app-view").classList.remove("hidden");
+    setTimeout(() => map.invalidateSize(), 50);
+    await loadMyRides();
+    connectWS();
+  } catch { logout(); }
+}
+boot();

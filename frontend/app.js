@@ -71,11 +71,12 @@ $("#logout").onclick = logout;
 
 /* ---------------- NAV ---------------- */
 $$(".nav").forEach((n) => n.onclick = () => {
-  $$(".nav").forEach((x) => x.classList.toggle("active", x === n));
-  ["post", "requests", "reviews", "profile"].forEach((v) => $(`#panel-${v}`).classList.toggle("hidden", v !== n.dataset.view));
-  if (n.dataset.view === "requests") loadRequests();
-  if (n.dataset.view === "reviews") loadReviewsPage();
-  if (n.dataset.view === "profile") loadProfile();
+  const view = n.dataset.view;
+  $$(".nav").forEach((x) => x.classList.toggle("active", x.dataset.view === view));
+  ["post", "requests", "reviews", "profile"].forEach((v) => $(`#panel-${v}`).classList.toggle("hidden", v !== view));
+  if (view === "requests") loadRequests();
+  if (view === "reviews") loadReviewsPage();
+  if (view === "profile") loadProfile();
 });
 
 /* ---------------- PROFILE & AVAILABILITY (FR-01, FR-06) ---------------- */

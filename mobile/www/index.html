@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>VaraShare — Ride Sharing</title>
+  <meta name="theme-color" content="#4338CA" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
+  <link rel="stylesheet" href="style.css?v=12" />
+</head>
+<body>
+  <!-- AUTH -->
+  <section id="auth-view" class="center">
+    <div class="card auth-card">
+      <h1>🚗 VaraShare</h1>
+      <div id="server-field" class="hidden">
+        <label>Server URL</label>
+        <input id="server-url" type="url" placeholder="http://192.168.0.10:8000" />
+      </div>
+      <div class="tabs">
+        <button class="tab active" data-tab="login">Log in</button>
+        <button class="tab" data-tab="signup">Sign up</button>
+      </div>
+      <form id="login-form">
+        <input name="email" type="email" placeholder="Email" required />
+        <input name="password" type="password" placeholder="Password" required />
+        <button class="btn primary">Log in</button>
+      </form>
+      <form id="signup-form" class="hidden">
+        <input name="name" placeholder="Full name" required />
+        <input name="email" type="email" placeholder="Email" required />
+        <input name="password" type="password" placeholder="Password (min 6)" minlength="6" required />
+        <select name="gender" required>
+          <option value="">Select gender</option>
+          <option value="male">Male</option>
+          <option value="female">Female</option>
+          <option value="other">Other</option>
+        </select>
+        <button class="btn primary">Create account</button>
+      </form>
+      <p id="auth-error" class="error"></p>
+    </div>
+  </section>
+
+  <!-- APP -->
+  <section id="app-view" class="hidden">
+    <header class="app-header">
+      <strong>🚗 VaraShare</strong>
+      <nav class="desktop-nav">
+        <button class="nav active" data-view="post">Post Route</button>
+        <button class="nav" data-view="requests">Requests</button>
+        <button class="nav" data-view="reviews">⭐ Ratings &amp; Reviews</button>
+        <button class="nav" data-view="profile">Profile</button>
+      </nav>
+      <label class="switch" title="Availability">
+        <input type="checkbox" id="availability" />
+        <span>Available</span>
+      </label>
+    </header>
+
+    <main>
+      <aside id="sidebar">
+        <!-- POST ROUTE -->
+        <div class="panel" id="panel-post">
+          <h3>Post a Route</h3>
+          <label>Starting point</label>
+          <div class="search">
+            <input id="start-input" placeholder="Search a place…" autocomplete="off" />
+            <ul class="suggestions" id="start-sugg"></ul>
+          </div>
+          <button class="btn small ghost" data-pick="start">📍 Choose on Map</button>
+
+          <label>Destination</label>
+          <div class="search">
+            <input id="end-input" placeholder="Search a place…" autocomplete="off" />
+            <ul class="suggestions" id="end-sugg"></ul>
+          </div>
+          <button class="btn small ghost" data-pick="end">📍 Choose on Map</button>
+
+          <label>🟢 Starting point search radius: <b id="start-radius-val">2</b> km</label>
+          <input type="range" id="start-radius" min="0.5" max="20" step="0.5" value="2" />
+
+          <label>🔴 Destination search radius: <b id="end-radius-val">2</b> km</label>
+          <input type="range" id="end-radius" min="0.5" max="20" step="0.5" value="2" />
+
+          <label>Ride-sharing preference</label>
+          <select id="gender-pref">
+            <option value="any">Any</option>
+            <option value="male">Male only</option>
+            <option value="female">Female only</option>
+          </select>
+
+          <p id="route-info" class="muted"></p>
+          <button class="btn primary" id="post-ride">Post Route & Find Matches</button>
+          <p id="post-error" class="error"></p>
+
+          <h3>My Routes</h3>
+          <ul id="my-rides" class="list"></ul>
+
+          <h3>Matches</h3>
+          <ul id="matches" class="list"><li class="muted">Post or select a route to see matches.</li></ul>
+        </div>
+
+        <!-- REQUESTS -->
+        <div class="panel hidden" id="panel-requests">
+          <h3>Ride Requests</h3>
+          <ul id="requests" class="list"></ul>
+        </div>
+
+        <!-- REVIEWS -->
+        <div class="panel hidden" id="panel-reviews">
+          <h3>⭐ Ratings & Reviews</h3>
+          <p id="rv-summary"></p>
+          <h4>Rate your ride partners</h4>
+          <ul id="rv-partners" class="list"></ul>
+          <h4>Reviews I received</h4>
+          <ul id="rv-received" class="list"></ul>
+          <h4>Reviews I gave</h4>
+          <ul id="rv-given" class="list"></ul>
+        </div>
+
+        <!-- PROFILE -->
+        <div class="panel hidden" id="panel-profile">
+          <h3>My Profile</h3>
+          <form id="profile-form">
+            <label>Name</label><input name="name" required />
+            <label>Gender</label>
+            <select name="gender">
+              <option value="male">Male</option>
+              <option value="female">Female</option>
+              <option value="other">Other</option>
+            </select>
+            <button class="btn primary">Save</button>
+          </form>
+          <p id="profile-rating"></p>
+          <h4>Reviews</h4>
+          <ul id="profile-reviews" class="list"></ul>
+          <div class="profile-actions">
+            <button class="btn danger" id="logout">Log out</button>
+          </div>
+        </div>
+      </aside>
+      <div id="map"></div>
+    </main>
+
+    <nav class="bottom-nav" aria-label="Main navigation">
+      <button class="nav active" data-view="post" aria-label="Post Route">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="8"></circle>
+          <path d="M12 8v8M8 12h8"></path>
+        </svg>
+        <span class="nav-label">Post Route</span>
+      </button>
+      <button class="nav" data-view="requests" aria-label="Requests">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20 6.5a2.5 2.5 0 0 0-2.5-2.5h-11A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H9l3 4 3-4h2.5a2.5 2.5 0 0 0 2.5-2.5z"></path>
+        </svg>
+        <span class="nav-label">Requests</span>
+      </button>
+      <button class="nav" data-view="reviews" aria-label="Ratings">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3.5l2.9 5.87 6.48.94-4.69 4.57 1.11 6.45L12 18.28 6.2 21.33l1.11-6.45L2.62 10.3l6.48-.94z"></path>
+        </svg>
+        <span class="nav-label">Ratings</span>
+      </button>
+      <button class="nav" data-view="profile" aria-label="Profile">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20 21a8 8 0 0 0-16 0"></path>
+          <circle cx="12" cy="8" r="4"></circle>
+        </svg>
+        <span class="nav-label">Profile</span>
+      </button>
+    </nav>
+  </section>
+
+  <!-- MODALS -->
+  <div id="modal" class="modal hidden"><div class="card modal-body" id="modal-body"></div></div>
+  <div id="call-ui" class="call hidden">
+    <div id="call-status">Calling…</div>
+    <div class="row">
+      <button class="btn primary hidden" id="call-accept">Accept</button>
+      <button class="btn danger" id="call-hangup">Hang up</button>
+    </div>
+    <audio id="remote-audio" autoplay></audio>
+  </div>
+  <div id="toast"></div>
+
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="app.js?v=12"></script>
+  <script>if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js");</script>
+</body>
+</html>
