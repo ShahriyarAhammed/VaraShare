@@ -7,17 +7,13 @@
   <meta name="theme-color" content="#4338CA" />
   <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
-  <link rel="stylesheet" href="style.css?v=15" />
+  <link rel="stylesheet" href="style.css?v=16" />
 </head>
 <body>
   <!-- AUTH -->
   <section id="auth-view" class="center">
     <div class="card auth-card">
       <h1>🚗 VaraShare</h1>
-      <div id="server-field" class="hidden">
-        <label>Server URL</label>
-        <input id="server-url" type="url" placeholder="http://192.168.0.10:8000" />
-      </div>
       <div class="tabs">
         <button class="tab active" data-tab="login">Log in</button>
         <button class="tab" data-tab="signup">Sign up</button>
@@ -204,7 +200,7 @@
   <div id="toast"></div>
 
   <script src="vendor/leaflet/leaflet.js"></script>
-  <script src="app.js?v=15"></script>
+  <script src="app.js?v=16"></script>
   <script>if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js");</script>
 </body>
 </html>

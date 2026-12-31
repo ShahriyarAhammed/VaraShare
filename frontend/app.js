@@ -212,17 +212,10 @@ function handleRideNotification(msg) {
   }
 }
 
-// When packaged as an APK the page is not served by the backend, so the server URL is configurable.
 const IS_NATIVE = !!window.Capacitor?.isNativePlatform?.();
-let API_BASE = IS_NATIVE ? (localStorage.getItem("apiBase") || "") : "";
-if (IS_NATIVE) {
-  $("#server-field").classList.remove("hidden");
-  $("#server-url").value = API_BASE;
-  $("#server-url").onchange = (e) => {
-    API_BASE = e.target.value.trim().replace(/\/+$/, "");
-    localStorage.setItem("apiBase", API_BASE);
-  };
-}
+// Hardcoded production backend for both web and native builds (HTTP API + WebSockets).
+const API_BASE = "https://varashare.onrender.com";
+localStorage.removeItem("apiBase"); // clear legacy user-configured server URLs
 
 async function api(path, opts = {}) {
   const headers = opts.headers || {};
@@ -756,7 +749,8 @@ let ws = null, pc = null, localStream = null, callPeer = null, callPeerName = nu
 const RTC_CFG = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] };
 
 function connectWS() {
-  const base = API_BASE ? new URL(API_BASE) : location;
+  // Derive WebSocket scheme from API_BASE (https: -> wss:, http: -> ws:).
+  const base = new URL(API_BASE);
   const proto = base.protocol === "https:" ? "wss" : "ws";
   ws = new WebSocket(`${proto}://${base.host}/ws?token=${encodeURIComponent(token)}`);
   ws.onmessage = (e) => handleSignal(JSON.parse(e.data));
