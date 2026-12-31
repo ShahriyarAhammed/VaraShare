@@ -272,6 +272,7 @@ function logout() { token = null; localStorage.removeItem("token"); if (ws) ws.c
 $("#logout").onclick = logout;
 
 /* ---------------- NAV ---------------- */
+let invalidateTimer = null;
 $$(".nav").forEach((n) => n.onclick = () => {
   const view = n.dataset.view;
   $$(".nav").forEach((x) => x.classList.toggle("active", x.dataset.view === view));
@@ -279,6 +280,10 @@ $$(".nav").forEach((n) => n.onclick = () => {
   if (view === "requests") { resetRequestsBadge(); loadRequests(); }
   if (view === "reviews") loadReviewsPage();
   if (view === "profile") loadProfile();
+  // Keep Leaflet tiles/layout sized cleanly after tab & sheet transitions
+  requestAnimationFrame(() => map.invalidateSize());
+  clearTimeout(invalidateTimer);
+  invalidateTimer = setTimeout(() => map.invalidateSize(), 120);
 });
 
 /* ---------------- PROFILE & AVAILABILITY (FR-01, FR-06) ---------------- */
