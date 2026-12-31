@@ -1,5 +1,6 @@
 """FR-04 Smart matching: compare routes using lat/lng + user-specified radius."""
 import math
+from datetime import timedelta
 
 from .models import Ride, User
 
@@ -28,6 +29,21 @@ def gender_ok(me: User, my_ride: Ride, other: User, other_ride: Ride) -> bool:
     if other_ride.gender_pref != "any" and me.gender != other_ride.gender_pref:
         return False
     return True
+
+
+def time_ok(my: Ride, other: Ride, window: timedelta = timedelta(minutes=30)) -> bool:
+    """Scheduled rides must depart within +/- window; instant rides match normally."""
+    if my.departure_time is None or other.departure_time is None:
+        return True
+    a, b = my.departure_time, other.departure_time
+    # Normalize naive/aware comparisons defensively.
+    if (a.tzinfo is None) != (b.tzinfo is None):
+        a = a.replace(tzinfo=None)
+        b = b.replace(tzinfo=None)
+    delta = a - b
+    if delta.total_seconds() < 0:
+        delta = -delta
+    return delta <= window
 
 
 def route_match(my: Ride, other: Ride) -> tuple[bool, float, float]:

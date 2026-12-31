@@ -3,6 +3,16 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => document.querySelectorAll(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const stars = (r) => r == null ? "No ratings" : `<span class="stars">${"★".repeat(Math.round(r))}${"☆".repeat(5 - Math.round(r))}</span> ${r}`;
+const fmtWhen = (iso) => iso ? new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "Instant";
+const toIsoOrNull = (localVal) => {
+  if (!localVal) return null;
+  const d = new Date(localVal); // datetime-local is local time
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+};
+const telHref = (phone) => {
+  const cleaned = String(phone || "").trim().replace(/[^\d+]/g, "");
+  return cleaned ? `tel:${cleaned}` : "";
+};
 
 let token = localStorage.getItem("token");
 let me = null;
@@ -89,8 +99,8 @@ async function loadMe() {
 async function loadProfile() {
   await loadMe();
   const f = $("#profile-form");
-  f.name.value = me.name; f.gender.value = me.gender;
-  $("#profile-rating").innerHTML = `<b>${esc(me.email)}</b><br>Rating: ${stars(me.avg_rating)} (${me.review_count} reviews)`;
+  f.name.value = me.name; f.phone.value = me.phone || ""; f.gender.value = me.gender;
+  $("#profile-rating").innerHTML = `<b>${esc(me.email)}</b><br>📞 ${esc(me.phone || "No phone")}<br>Rating: ${stars(me.avg_rating)} (${me.review_count} reviews)`;
   $("#profile-reviews").innerHTML = me.reviews.length ? me.reviews.map(reviewHtml).join("") : '<li class="muted">No reviews yet.</li>';
 }
 
@@ -267,7 +277,8 @@ $("#post-ride").onclick = async () => {
     start_name: points.start.name, start_lat: points.start.lat, start_lng: points.start.lng,
     end_name: points.end.name, end_lat: points.end.lat, end_lng: points.end.lng,
     start_radius_km: +$("#start-radius").value, end_radius_km: +$("#end-radius").value,
-    gender_pref: $("#gender-pref").value, polyline: simplify(polyline),
+    gender_pref: $("#gender-pref").value, departure_time: toIsoOrNull($("#departure-time").value),
+    polyline: simplify(polyline),
   };
   try {
     const ride = await api("/api/rides", { method: "POST", json: body });
@@ -283,6 +294,7 @@ async function loadMyRides() {
   $("#my-rides").innerHTML = myRides.length ? myRides.map((r) => `
     <li data-id="${r.id}" class="${r.id === selectedRide ? "selected" : ""}">
       <b>${esc(r.start_name)}</b> → <b>${esc(r.end_name)}</b>
+      <div class="muted">🕒 ${esc(fmtWhen(r.departure_time))}</div>
       <div class="muted">Start ±${r.start_radius_km} km · Dest ±${r.end_radius_km} km · pref: ${r.gender_pref}</div>
       <div class="row"><button class="btn small" data-act="sel">Show matches</button>
       <button class="btn small" data-act="del">Remove</button></div></li>`).join("")
@@ -320,6 +332,7 @@ async function loadMatches() {
     $("#matches").innerHTML = ms.length ? ms.map((m) => `
       <li data-id="${m.ride_id}">
         <div>🟢 ${esc(m.start_name)}</div><div>🔴 ${esc(m.end_name)}</div>
+        <div class="muted">🕒 ${esc(fmtWhen(m.departure_time))}</div>
         <div>${stars(m.avg_rating)} <span class="muted">(${m.review_count})</span></div>
         <div class="muted">Start ${m.start_distance_km} km · End ${m.end_distance_km} km away</div>
         <div class="row"><button class="btn small" data-act="rev">View Reviews</button>
@@ -351,22 +364,33 @@ async function showReviews(rideId) {
 /* ---------------- REQUESTS ---------------- */
 async function loadRequests() {
   const rs = await api("/api/requests");
-  $("#requests").innerHTML = rs.length ? rs.map((r) => `
+  $("#requests").innerHTML = rs.length ? rs.map((r) => {
+    const phoneHref = telHref(r.other_phone);
+    const callBtn = ["accepted", "completed"].includes(r.status)
+      ? (phoneHref
+        ? `<a class="btn small" href="${phoneHref}" data-act="call">📞 Call</a>`
+        : `<button class="btn small" data-act="call" disabled>📞 Call</button>`)
+      : "";
+    return `
     <li data-id="${r.id}">
       <span class="badge ${r.status}">${r.status}</span> <span class="muted">${r.direction}</span>
       <div>🟢 ${esc(r.other_start_name)}</div><div>🔴 ${esc(r.other_end_name)}</div>
+      <div class="muted">🕒 ${esc(fmtWhen(r.other_departure_time))}</div>
       <div>${stars(r.other_avg_rating)}</div>
       ${r.other_name ? `<div>👤 <b>${esc(r.other_name)}</b> (${esc(r.other_gender)})</div>` : ""}
+      ${r.other_phone ? `<div>📞 ${esc(r.other_phone)}</div>` : ""}
       <div class="row">
         ${r.direction === "incoming" && r.status === "pending" ? `<button class="btn small" data-act="accepted">Accept</button><button class="btn small" data-act="rejected">Reject</button>` : ""}
-        ${["accepted", "completed"].includes(r.status) ? `<button class="btn small" data-act="call">📞 Call</button><button class="btn small" data-act="review">⭐ Review</button>` : ""}
+        ${callBtn}
+        ${["accepted", "completed"].includes(r.status) ? `<button class="btn small" data-act="review">⭐ Review</button>` : ""}
         ${r.status === "accepted" ? `<button class="btn small" data-act="completed">Mark completed</button>` : ""}
-      </div></li>`).join("") : '<li class="muted">No requests yet.</li>';
+      </div></li>`;
+  }).join("") : '<li class="muted">No requests yet.</li>';
   $$("#requests li[data-id]").forEach((li) => {
     const r = rs.find((x) => x.id === +li.dataset.id);
-    li.querySelectorAll("[data-act]").forEach((b) => b.onclick = async () => {
+    li.querySelectorAll("[data-act]").forEach((b) => b.onclick = async (e) => {
       const act = b.dataset.act;
-      if (act === "call") return startCall(r.other_user_id, r.other_name);
+      if (act === "call") return; // native tel: link handles dialing
       if (act === "review") return promptReview(r.other_user_id, r.other_name);
       try {
         await api(`/api/requests/${r.id}`, { method: "PATCH", json: { status: act } });

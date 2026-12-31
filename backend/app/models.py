@@ -15,6 +15,7 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(100))
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    phone: Mapped[str] = mapped_column(String(20), nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255))
     gender: Mapped[str] = mapped_column(String(10))  # male | female | other
     is_available: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -38,6 +39,7 @@ class Ride(Base):
     start_radius_km: Mapped[float] = mapped_column(Float, default=2.0)
     end_radius_km: Mapped[float] = mapped_column(Float, default=2.0)
     gender_pref: Mapped[str] = mapped_column(String(10), default="any")  # any | male | female
+    departure_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # NULL = instant
     polyline: Mapped[list] = mapped_column(JSONB, default=list)  # [[lat, lng], ...]
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

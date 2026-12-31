@@ -178,7 +178,7 @@ header nav { flex: 1; display: flex; gap: 4px; overflow-x: auto; }
 /* ---------- Layout ---------- */
 main { display: flex; height: calc(100dvh - 64px - env(safe-area-inset-top)); min-height: 0; }
 #sidebar {
-  width: 410px; overflow-y: auto; padding: 22px; background: var(--surface);
+  width: 410px; overflow-y: auto; padding: 22px; background: #F4F5FB;
   border-right: 1px solid var(--border); box-shadow: 4px 0 20px -12px rgba(31, 36, 51, .18); z-index: 500;
 }
 #sidebar::-webkit-scrollbar { width: 8px; }
@@ -360,10 +360,13 @@ input:focus, select:focus, textarea:focus { transform: translateY(-1px); }
   }
   #sidebar {
     width: 100%; height: 55%; min-height: 0;
-    border-right: none; border-top: 1px solid var(--border); border-radius: 20px 20px 0 0;
+    background: #F4F5FB;
+    border-right: none; border-top: 1px solid #D9DDEB; border-radius: 20px 20px 0 0;
+    box-shadow: 0 -8px 20px -14px rgba(31, 36, 51, .28);
+    overflow-x: hidden;
     padding-bottom: calc(64px + env(safe-area-inset-bottom) + 20px);
   }
-  #map { min-height: 45%; }
+  #map { min-height: 45%; border-radius: 0; }
 
   .bottom-nav {
     display: flex;

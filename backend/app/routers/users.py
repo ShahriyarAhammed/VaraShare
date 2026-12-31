@@ -20,7 +20,7 @@ def _reviews(db: Session, user_id: int) -> list[ReviewOut]:
 
 def _user_out(db: Session, u: User) -> UserOut:
     avg, cnt = rating_stats(db, u.id)
-    return UserOut(id=u.id, name=u.name, email=u.email, gender=u.gender,
+    return UserOut(id=u.id, name=u.name, email=u.email, phone=u.phone, gender=u.gender,
                    is_available=u.is_available, avg_rating=avg, review_count=cnt,
                    reviews=_reviews(db, u.id))
 
@@ -34,6 +34,8 @@ def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
 def update_me(data: ProfileUpdate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if data.name is not None:
         user.name = data.name.strip()
+    if data.phone is not None:
+        user.phone = data.phone.strip()
     if data.gender is not None:
         user.gender = data.gender
     db.commit()

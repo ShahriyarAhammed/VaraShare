@@ -3,7 +3,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..matching import gender_ok, route_match
+from ..matching import gender_ok, route_match, time_ok
 from ..models import Review, Ride, RideRequest, User
 from ..schemas import (MatchOut, RequestIn, RequestOut, RequestStatusIn, ReviewOut, RideIn, RideOut)
 from ..security import get_current_user
@@ -51,6 +51,8 @@ def matches(ride_id: int, user: User = Depends(get_current_user), db: Session = 
     for ride, owner in candidates:
         if not gender_ok(user, my, owner, ride):
             continue
+        if not time_ok(my, ride):
+            continue
         ok, ds, de = route_match(my, ride)
         if not ok:
             continue
@@ -58,6 +60,7 @@ def matches(ride_id: int, user: User = Depends(get_current_user), db: Session = 
         out.append(MatchOut(ride_id=ride.id, start_name=ride.start_name, end_name=ride.end_name,
                             start_lat=ride.start_lat, start_lng=ride.start_lng,
                             end_lat=ride.end_lat, end_lng=ride.end_lng, polyline=ride.polyline,
+                            departure_time=ride.departure_time,
                             avg_rating=avg, review_count=cnt,
                             start_distance_km=round(ds, 2), end_distance_km=round(de, 2)))
     out.sort(key=lambda m: m.start_distance_km + m.end_distance_km)
@@ -120,10 +123,12 @@ def list_requests(user: User = Depends(get_current_user), db: Session = Depends(
             id=r.id, status=r.status, direction="incoming" if incoming else "outgoing",
             ride_id=r.ride_id, from_ride_id=r.from_ride_id,
             other_start_name=other_ride.start_name, other_end_name=other_ride.end_name,
+            other_departure_time=other_ride.departure_time,
             other_avg_rating=avg, created_at=r.created_at,
             other_user_id=other.id if revealed else None,
             other_name=other.name if revealed else None,
-            other_gender=other.gender if revealed else None))
+            other_gender=other.gender if revealed else None,
+            other_phone=other.phone if revealed else None))
     return out
 
 

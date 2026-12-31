@@ -16,7 +16,7 @@ def signup(data: SignupIn, db: Session = Depends(get_db)):
     email = data.email.lower()
     if db.scalar(select(User).where(User.email == email)):
         raise HTTPException(400, "Email already registered")
-    user = User(name=data.name.strip(), email=email,
+    user = User(name=data.name.strip(), email=email, phone=data.phone.strip(),
                 password_hash=hash_password(data.password), gender=data.gender)
     db.add(user)
     db.commit()

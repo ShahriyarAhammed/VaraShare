@@ -5,11 +5,13 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 Gender = Literal["male", "female", "other"]
 GenderPref = Literal["any", "male", "female"]
+PhoneStr = str
 
 
 class SignupIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     email: EmailStr
+    phone: str = Field(min_length=7, max_length=20, pattern=r"^\+?[0-9\s\-()]{7,20}$")
     password: str = Field(min_length=6)
     gender: Gender
 
@@ -21,6 +23,7 @@ class TokenOut(BaseModel):
 
 class ProfileUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    phone: Optional[str] = Field(default=None, min_length=7, max_length=20, pattern=r"^\+?[0-9\s\-()]{7,20}$")
     gender: Optional[Gender] = None
 
 
@@ -41,6 +44,7 @@ class UserOut(BaseModel):
     id: int
     name: str
     email: EmailStr
+    phone: str
     gender: str
     is_available: bool
     avg_rating: Optional[float]
@@ -58,6 +62,7 @@ class RideIn(BaseModel):
     start_radius_km: float = Field(default=2.0, gt=0, le=50)
     end_radius_km: float = Field(default=2.0, gt=0, le=50)
     gender_pref: GenderPref = "any"
+    departure_time: Optional[datetime] = None  # NULL = instant ride
     polyline: list[list[float]] = []
 
 
@@ -73,6 +78,7 @@ class RideOut(BaseModel):
     start_radius_km: float
     end_radius_km: float
     gender_pref: str
+    departure_time: Optional[datetime] = None
     polyline: list
     is_active: bool
     created_at: datetime
@@ -88,6 +94,7 @@ class MatchOut(BaseModel):
     end_lat: float
     end_lng: float
     polyline: list
+    departure_time: Optional[datetime] = None
     avg_rating: Optional[float]
     review_count: int
     start_distance_km: float
@@ -110,11 +117,13 @@ class RequestOut(BaseModel):
     from_ride_id: int
     other_start_name: str
     other_end_name: str
+    other_departure_time: Optional[datetime] = None
     other_avg_rating: Optional[float]
     # Revealed only after the request is accepted
     other_user_id: Optional[int] = None
     other_name: Optional[str] = None
     other_gender: Optional[str] = None
+    other_phone: Optional[str] = None
     created_at: datetime
 
 
