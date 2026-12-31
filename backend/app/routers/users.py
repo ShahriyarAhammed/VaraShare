@@ -6,13 +6,14 @@ from ..database import get_db
 from ..models import Review, RideRequest, User
 from ..schemas import AvailabilityIn, ProfileUpdate, ReviewIn, ReviewOut, UserOut
 from ..security import get_current_user
-from ..utils import rating_stats
+from ..utils import first_review_ids_subq, rating_stats
+from .signaling import notify_user
 
 router = APIRouter(prefix="/api", tags=["users"])
 
 
 def _reviews(db: Session, user_id: int) -> list[ReviewOut]:
-    rows = db.scalars(select(Review).where(Review.reviewee_id == user_id)
+    rows = db.scalars(select(Review).where(Review.id.in_(first_review_ids_subq(user_id)))
                       .order_by(Review.created_at.desc())).all()
     return [ReviewOut(id=r.id, rating=r.rating, comment=r.comment, created_at=r.created_at,
                       reviewer_name=r.reviewer.name if r.reviewer else None) for r in rows]
@@ -43,10 +44,36 @@ def update_me(data: ProfileUpdate, user: User = Depends(get_current_user), db: S
 
 
 @router.patch("/users/me/availability", response_model=UserOut)
-def set_availability(data: AvailabilityIn, user: User = Depends(get_current_user),
-                     db: Session = Depends(get_db)):
+async def set_availability(data: AvailabilityIn, user: User = Depends(get_current_user),
+                           db: Session = Depends(get_db)):
     user.is_available = data.is_available
+    cancelled_reqs = []
+    if not data.is_available:
+        # Auto-cancel only OUTGOING PENDING requests; never touch accepted rides.
+        cancelled_reqs = db.scalars(select(RideRequest).where(
+            RideRequest.requester_id == user.id,
+            RideRequest.status == "pending",
+        )).all()
+        for r in cancelled_reqs:
+            r.status = "cancelled"
+            r.completion_requested_by = None
+            r.completion_requested_at = None
     db.commit()
+
+    for r in cancelled_reqs:
+        await notify_user(r.owner_id, {
+            "type": "request_cancelled",
+            "request_id": r.id,
+            "ride_id": r.ride_id,
+            "from_ride_id": r.from_ride_id,
+            "status": "cancelled",
+            "from": user.id,
+            "from_name": user.name,
+            "other_user_id": user.id,
+            "other_name": user.name,
+            "auto_cancelled": True,
+            "message": f"{user.name} went unavailable and cancelled their pending ride request",
+        })
     return _user_out(db, user)
 
 

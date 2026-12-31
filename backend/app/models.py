@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from sqlalchemy import (
-    Boolean, CheckConstraint, DateTime, Float, ForeignKey, Integer, String, Text, func,
+    Boolean, CheckConstraint, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -19,6 +19,8 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     gender: Mapped[str] = mapped_column(String(10))  # male | female | other
     is_available: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_flagged: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_suspended: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     rides: Mapped[list["Ride"]] = relationship(back_populates="user", cascade="all, delete-orphan")
@@ -55,7 +57,11 @@ class RideRequest(Base):
     from_ride_id: Mapped[int] = mapped_column(ForeignKey("rides.id", ondelete="CASCADE"))
     requester_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    status: Mapped[str] = mapped_column(String(12), default="pending")  # pending|accepted|rejected|completed
+    status: Mapped[str] = mapped_column(String(12), default="pending")  # pending|accepted|rejected|completed|cancelled
+    # Two-step completion: one party marks completed first, other party must confirm
+    completion_requested_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    completion_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     ride: Mapped[Ride] = relationship(foreign_keys=[ride_id])
@@ -76,3 +82,19 @@ class Review(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     reviewer: Mapped[User] = relationship(foreign_keys=[reviewer_id])
+
+
+class Report(Base):
+    __tablename__ = "reports"
+    __table_args__ = (UniqueConstraint("request_id", "reporter_id", name="uq_report_request_reporter"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    request_id: Mapped[int] = mapped_column(ForeignKey("ride_requests.id", ondelete="CASCADE"), index=True)
+    reporter_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    reported_user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    reason: Mapped[str] = mapped_column(String(100))
+    details: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    reporter: Mapped[User] = relationship(foreign_keys=[reporter_id])
+    reported_user: Mapped[User] = relationship(foreign_keys=[reported_user_id])

@@ -218,7 +218,24 @@ main { display: flex; height: calc(100dvh - 64px - env(safe-area-inset-top)); mi
 .badge.accepted { background: var(--primary); color: var(--on-primary); }
 .badge.rejected { background: #F1F2F6; color: #8A90A2; text-decoration: line-through; }
 .badge.completed { background: var(--accent); color: #fff; }
+.badge.cancelled { background: #F1F2F6; color: #6E7487; }
 .stars { color: var(--amber); letter-spacing: 1px; }
+
+/* Unread counter badge on nav */
+.nav-badge {
+  display: inline-block;
+  position: absolute; top: 3px; right: 6px;
+  min-width: 19px; height: 19px; padding: 0 5px;
+  border-radius: 999px; background: #E5484D; color: #fff;
+  border: 2px solid #fff;
+  font-size: 11px; font-weight: 700; line-height: 15px; text-align: center;
+  pointer-events: none; z-index: 5;
+  box-shadow: 0 1px 4px rgba(229, 72, 77, .45);
+}
+.bottom-nav .nav-badge { top: 5px; right: auto; left: calc(50% + 6px); }
+.btn.report { background: transparent; color: #C2393E; border-color: #F3C2C4; }
+.btn.report:hover { background: #FFF1F1; border-color: #E5484D; }
+.report-reasons { display: grid; gap: 6px; margin: 8px 0 12px; }
 
 #route-info:not(:empty) {
   background: #EEF0FF; color: var(--accent); border: 1px solid rgba(79, 70, 229, .25);

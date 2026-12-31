@@ -1,13 +1,17 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..matching import gender_ok, route_match, time_ok
-from ..models import Review, Ride, RideRequest, User
-from ..schemas import (MatchOut, RequestIn, RequestOut, RequestStatusIn, ReviewOut, RideIn, RideOut)
+from ..models import Report, Review, Ride, RideRequest, User
+from ..schemas import (MatchOut, ReportIn, RequestIn, RequestOut, RequestStatusIn, ReviewOut, RideIn, RideOut)
 from ..security import get_current_user
-from ..utils import rating_stats
+from ..utils import first_review_ids_subq, rating_stats
+from .signaling import notify_user
 
 router = APIRouter(prefix="/api", tags=["rides"])
 
@@ -21,6 +25,8 @@ def _own_ride(db: Session, ride_id: int, user: User) -> Ride:
 
 @router.post("/rides", response_model=RideOut, status_code=201)
 def create_ride(data: RideIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if user.is_suspended:
+        raise HTTPException(403, "Your account is suspended and cannot post rides")
     ride = Ride(user_id=user.id, **data.model_dump())
     db.add(ride)
     db.commit()
@@ -73,7 +79,7 @@ def ride_owner_reviews(ride_id: int, _: User = Depends(get_current_user), db: Se
     ride = db.get(Ride, ride_id)
     if not ride:
         raise HTTPException(404, "Ride not found")
-    rows = db.scalars(select(Review).where(Review.reviewee_id == ride.user_id)
+    rows = db.scalars(select(Review).where(Review.id.in_(first_review_ids_subq(ride.user_id)))
                       .order_by(Review.created_at.desc())).all()
     return [ReviewOut(id=r.id, rating=r.rating, comment=r.comment, created_at=r.created_at) for r in rows]
 
@@ -81,8 +87,10 @@ def ride_owner_reviews(ride_id: int, _: User = Depends(get_current_user), db: Se
 # ---------- Ride requests ----------
 
 @router.post("/rides/{ride_id}/requests", status_code=201)
-def send_request(ride_id: int, data: RequestIn, user: User = Depends(get_current_user),
-                 db: Session = Depends(get_db)):
+async def send_request(ride_id: int, data: RequestIn, user: User = Depends(get_current_user),
+                       db: Session = Depends(get_db)):
+    if user.is_suspended:
+        raise HTTPException(403, "Your account is suspended and cannot send ride requests")
     target = db.get(Ride, ride_id)
     if not target or not target.is_active:
         raise HTTPException(404, "Ride not found")
@@ -104,6 +112,20 @@ def send_request(ride_id: int, data: RequestIn, user: User = Depends(get_current
     req = RideRequest(ride_id=ride_id, from_ride_id=mine.id, requester_id=user.id, owner_id=owner.id)
     db.add(req)
     db.commit()
+    db.refresh(req)
+
+    await notify_user(owner.id, {
+        "type": "request_created",
+        "request_id": req.id,
+        "ride_id": req.ride_id,
+        "from_ride_id": req.from_ride_id,
+        "status": req.status,
+        "from": user.id,
+        "from_name": user.name,
+        "other_user_id": user.id,
+        "other_name": user.name,
+        "message": f"{user.name} sent you a ride request ({mine.start_name} → {mine.end_name})",
+    })
     return {"id": req.id, "status": req.status}
 
 
@@ -124,7 +146,11 @@ def list_requests(user: User = Depends(get_current_user), db: Session = Depends(
             ride_id=r.ride_id, from_ride_id=r.from_ride_id,
             other_start_name=other_ride.start_name, other_end_name=other_ride.end_name,
             other_departure_time=other_ride.departure_time,
-            other_avg_rating=avg, created_at=r.created_at,
+            other_avg_rating=avg,
+            completion_requested_by=r.completion_requested_by,
+            completion_requested_at=r.completion_requested_at,
+            completed_at=r.completed_at,
+            created_at=r.created_at,
             other_user_id=other.id if revealed else None,
             other_name=other.name if revealed else None,
             other_gender=other.gender if revealed else None,
@@ -133,16 +159,114 @@ def list_requests(user: User = Depends(get_current_user), db: Session = Depends(
 
 
 @router.patch("/requests/{req_id}")
-def update_request(req_id: int, data: RequestStatusIn, user: User = Depends(get_current_user),
+async def update_request(req_id: int, data: RequestStatusIn, user: User = Depends(get_current_user),
+                         db: Session = Depends(get_db)):
+    r = db.get(RideRequest, req_id)
+    if not r or user.id not in (r.owner_id, r.requester_id):
+        raise HTTPException(404, "Request not found")
+    peer_id = r.requester_id if user.id == r.owner_id else r.owner_id
+    event_type = "request_updated"
+
+    if data.status in ("accepted", "rejected"):
+        if r.owner_id != user.id or r.status != "pending":
+            raise HTTPException(400, "Only the ride owner can accept/reject a pending request")
+        r.status = data.status
+        message = (f"{user.name} accepted your ride request" if data.status == "accepted"
+                   else f"{user.name} rejected your ride request")
+    elif data.status == "cancelled":
+        if r.status not in ("pending", "accepted"):
+            raise HTTPException(409, "Cannot cancel a completed, rejected, or already cancelled request")
+        r.status = "cancelled"
+        r.completion_requested_by = None
+        r.completion_requested_at = None
+        event_type = "request_cancelled"
+        message = f"{user.name} cancelled the ride"
+    else:  # data.status == "completed"
+        if r.status != "accepted":
+            raise HTTPException(409, "Only an accepted ride can go through completion confirmation")
+        if r.completion_requested_by is None:
+            # Step 1: record that THIS user marked it complete; do NOT finalize yet.
+            r.completion_requested_by = user.id
+            r.completion_requested_at = datetime.now(timezone.utc)
+            event_type = "completion_requested"
+            message = f"{user.name} marked the ride completed — please confirm"
+        elif r.completion_requested_by == user.id:
+            # Duplicate click / self-confirmation by the same user is rejected.
+            raise HTTPException(409, "Completion already requested by you; waiting for the other user to confirm")
+        else:
+            # Step 2: the OTHER party confirms -> finalize COMPLETED.
+            r.status = "completed"
+            r.completed_at = datetime.now(timezone.utc)
+            event_type = "completion_finalized"
+            message = f"{user.name} confirmed ride completion — ride is now completed"
+
+    db.commit()
+    db.refresh(r)
+
+    await notify_user(peer_id, {
+        "type": event_type,
+        "request_id": r.id,
+        "ride_id": r.ride_id,
+        "from_ride_id": r.from_ride_id,
+        "status": r.status,
+        "completion_requested_by": r.completion_requested_by,
+        "completion_requested_at": r.completion_requested_at.isoformat() if r.completion_requested_at else None,
+        "from": user.id,
+        "from_name": user.name,
+        "other_user_id": user.id,
+        "other_name": user.name,
+        "message": message,
+    })
+
+    return {
+        "id": r.id,
+        "status": r.status,
+        "completion_requested_by": r.completion_requested_by,
+        "completion_requested_at": r.completion_requested_at,
+        "completed_at": r.completed_at,
+    }
+
+
+@router.post("/requests/{req_id}/report", status_code=201)
+def report_request(req_id: int, data: ReportIn, user: User = Depends(get_current_user),
                    db: Session = Depends(get_db)):
     r = db.get(RideRequest, req_id)
     if not r or user.id not in (r.owner_id, r.requester_id):
         raise HTTPException(404, "Request not found")
-    if data.status in ("accepted", "rejected"):
-        if r.owner_id != user.id or r.status != "pending":
-            raise HTTPException(400, "Only the ride owner can accept/reject a pending request")
-    elif data.status == "completed" and r.status != "accepted":
-        raise HTTPException(400, "Only accepted rides can be completed")
-    r.status = data.status
-    db.commit()
-    return {"id": r.id, "status": r.status}
+    if r.status not in ("accepted", "completed"):
+        raise HTTPException(400, "Only accepted or completed ride requests can be reported")
+
+    reason = data.reason.strip()
+    details = data.details.strip()
+    if not reason:
+        raise HTTPException(422, "A reason is required")
+    if len(details) < 10:
+        raise HTTPException(422, "Details must be at least 10 characters")
+
+    exists = db.scalar(select(Report.id).where(
+        Report.request_id == req_id, Report.reporter_id == user.id))
+    if exists:
+        raise HTTPException(409, "You have already reported this ride request")
+
+    reported_id = r.requester_id if user.id == r.owner_id else r.owner_id
+    report = Report(request_id=req_id, reporter_id=user.id, reported_user_id=reported_id,
+                    reason=reason[:100], details=details[:2000])
+    db.add(report)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "You have already reported this ride request")
+
+    # Internal moderation check: 3+ DISTINCT reporters -> auto-flag & suspend.
+    distinct_reporters = db.scalar(
+        select(func.count(func.distinct(Report.reporter_id))).where(Report.reported_user_id == reported_id)
+    ) or 0
+    if distinct_reporters >= 3:
+        target = db.get(User, reported_id)
+        if target:
+            target.is_flagged = True
+            target.is_suspended = True
+            db.commit()
+
+    return {"id": report.id, "status": "submitted"}

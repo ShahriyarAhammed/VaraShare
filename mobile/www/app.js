@@ -16,10 +16,96 @@ const telHref = (phone) => {
 
 let token = localStorage.getItem("token");
 let me = null;
+let requestsUnread = 0;
 
-function toast(msg) {
+function updateRequestsBadge() {
+  document.querySelectorAll("[data-view='requests'] .nav-badge").forEach((b) => {
+    b.textContent = requestsUnread > 99 ? "99+" : String(requestsUnread);
+    b.classList.toggle("hidden", requestsUnread <= 0);
+  });
+}
+
+function resetRequestsBadge() {
+  requestsUnread = 0;
+  updateRequestsBadge();
+}
+
+let toastTimer = null;
+function toast(msg, duration = 2500) {
   const t = $("#toast"); t.textContent = msg; t.classList.add("show");
-  setTimeout(() => t.classList.remove("show"), 2500);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), duration);
+}
+
+/* Subtle in-app notification sound + optional Capacitor Local Notifications */
+let notifyAudioCtx = null;
+function playNotifySound() {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    notifyAudioCtx = notifyAudioCtx || new Ctx();
+    if (notifyAudioCtx.state === "suspended") notifyAudioCtx.resume().catch(() => {});
+    const now = notifyAudioCtx.currentTime;
+    const osc = notifyAudioCtx.createOscillator();
+    const gain = notifyAudioCtx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(880, now);
+    osc.frequency.setValueAtTime(1174, now + 0.09);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.05, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+    osc.connect(gain); gain.connect(notifyAudioCtx.destination);
+    osc.start(now);
+    osc.stop(now + 0.3);
+  } catch {}
+}
+
+async function tryNativeNotification(title, body, extra = {}) {
+  try {
+    // Only use Local Notifications if the plugin is already present on native bridge.
+    const ln = window.Capacitor?.Plugins?.LocalNotifications;
+    if (!ln || !IS_NATIVE) return false;
+    const check = await ln.checkPermissions?.();
+    let granted = check?.display === "granted";
+    if (!granted && ln.requestPermissions) {
+      const req = await ln.requestPermissions();
+      granted = req?.display === "granted";
+    }
+    if (!granted) return false;
+    await ln.schedule({
+      notifications: [{
+        id: Math.floor(Date.now() % 2000000000),
+        title,
+        body: body || title,
+        extra,
+      }],
+    });
+    return true;
+  } catch {
+    return false; // Safe fallback: in-app notification was already shown.
+  }
+}
+
+function notifyUserInApp(message, opts = {}) {
+  toast(message, opts.duration || 5200);
+  playNotifySound();
+  tryNativeNotification("VaraShare", message, opts.extra || {}).catch(() => {});
+}
+
+function handleRideNotification(msg) {
+  const text = msg.message || "Ride request update";
+  notifyUserInApp(text, { extra: { type: msg.type, requestId: msg.request_id } });
+  const onRequests = !$("#panel-requests").classList.contains("hidden");
+  if (onRequests) {
+    loadRequests().catch(() => {});
+  } else {
+    requestsUnread += 1;
+    updateRequestsBadge();
+  }
+  if (msg.type === "completion_finalized" && msg.other_user_id) {
+    // Partner confirmed completion -> open review modal automatically.
+    promptReview(msg.other_user_id, msg.other_name || "your ride partner");
+  }
 }
 
 // When packaged as an APK the page is not served by the backend, so the server URL is configurable.
@@ -84,7 +170,7 @@ $$(".nav").forEach((n) => n.onclick = () => {
   const view = n.dataset.view;
   $$(".nav").forEach((x) => x.classList.toggle("active", x.dataset.view === view));
   ["post", "requests", "reviews", "profile"].forEach((v) => $(`#panel-${v}`).classList.toggle("hidden", v !== view));
-  if (view === "requests") loadRequests();
+  if (view === "requests") { resetRequestsBadge(); loadRequests(); }
   if (view === "reviews") loadReviewsPage();
   if (view === "profile") loadProfile();
 });
@@ -120,6 +206,7 @@ $("#availability").onchange = async (e) => {
     await api("/api/users/me/availability", { method: "PATCH", json: { is_available: e.target.checked } });
     await loadMe();
     toast(me.is_available ? "You are now available" : "Availability OFF — incoming requests blocked");
+    loadRequests().catch(() => {});
   } catch (err) { toast(err.message); e.target.checked = !e.target.checked; }
 };
 
@@ -348,7 +435,6 @@ async function loadMatches() {
         try {
           await api(`/api/rides/${m.ride_id}/requests`, { method: "POST", json: { from_ride_id: selectedRide } });
           e.target.disabled = true; e.target.textContent = "Requested"; toast("Request sent");
-          sendSignal(null, { type: "notify" });
         } catch (err) { toast(err.message); }
       };
     });
@@ -371,6 +457,16 @@ async function loadRequests() {
         ? `<a class="btn small" href="${phoneHref}" data-act="call">📞 Call</a>`
         : `<button class="btn small" data-act="call" disabled>📞 Call</button>`)
       : "";
+    let completionHtml = "";
+    if (r.status === "accepted") {
+      if (!r.completion_requested_by) {
+        completionHtml = `<button class="btn small" data-act="completed">Mark Completed</button>`;
+      } else if (r.completion_requested_by === me?.id) {
+        completionHtml = `<span class="muted" style="font-size:12px;width:100%">⏳ Completion requested — waiting for partner confirmation</span>`;
+      } else {
+        completionHtml = `<span class="badge pending" style="align-self:center">Partner marked completed</span><button class="btn small" data-act="completed">Confirm Completed</button>`;
+      }
+    }
     return `
     <li data-id="${r.id}">
       <span class="badge ${r.status}">${r.status}</span> <span class="muted">${r.direction}</span>
@@ -382,23 +478,82 @@ async function loadRequests() {
       <div class="row">
         ${r.direction === "incoming" && r.status === "pending" ? `<button class="btn small" data-act="accepted">Accept</button><button class="btn small" data-act="rejected">Reject</button>` : ""}
         ${callBtn}
-        ${["accepted", "completed"].includes(r.status) ? `<button class="btn small" data-act="review">⭐ Review</button>` : ""}
-        ${r.status === "accepted" ? `<button class="btn small" data-act="completed">Mark completed</button>` : ""}
+        ${["accepted", "completed"].includes(r.status) ? `<button class="btn small" data-act="review">⭐ Review</button><button class="btn small report" data-act="report">Report</button>` : ""}
+        ${r.status === "accepted" ? `<button class="btn small" data-act="cancelled">Cancel</button>` : ""}
+        ${completionHtml}
       </div></li>`;
   }).join("") : '<li class="muted">No requests yet.</li>';
   $$("#requests li[data-id]").forEach((li) => {
     const r = rs.find((x) => x.id === +li.dataset.id);
-    li.querySelectorAll("[data-act]").forEach((b) => b.onclick = async (e) => {
+    li.querySelectorAll("[data-act]").forEach((b) => b.onclick = async () => {
       const act = b.dataset.act;
       if (act === "call") return; // native tel: link handles dialing
       if (act === "review") return promptReview(r.other_user_id, r.other_name);
+      if (act === "report") return promptReport(r.id);
+      b.disabled = true;
       try {
-        await api(`/api/requests/${r.id}`, { method: "PATCH", json: { status: act } });
-        loadRequests();
-        if (act === "accepted" || act === "completed") askAvailabilityOff();
-      } catch (err) { toast(err.message); }
+        const updated = await api(`/api/requests/${r.id}`, { method: "PATCH", json: { status: act } });
+        await loadRequests();
+        if (act === "accepted") {
+          askAvailabilityOff();
+          toast("Ride request accepted", 3000);
+        } else if (act === "cancelled") {
+          toast("Ride request cancelled", 3200);
+        } else if (act === "completed") {
+          if (updated.status === "completed") {
+            // Both parties confirmed -> COMPLETED -> open Review modal.
+            toast("Ride completed! Please rate your ride partner.", 4200);
+            playNotifySound();
+            askAvailabilityOff();
+            promptReview(r.other_user_id, r.other_name);
+          } else {
+            // Step 1 recorded only; waiting for the other user to confirm.
+            notifyUserInApp("Completion requested — waiting for your partner to confirm.", { duration: 4800 });
+          }
+        }
+      } catch (err) {
+        toast(err.message, 3800);
+        b.disabled = false;
+      }
     });
   });
+}
+
+function promptReport(requestId) {
+  openModal(`
+    <h3>Report ride partner</h3>
+    <p class="muted">Reports are confidential and help keep VaraShare safe.</p>
+    <label>Reason</label>
+    <select id="rp-reason" required>
+      <option value="Unsafe driving">Unsafe driving</option>
+      <option value="No-show">No-show / did not arrive</option>
+      <option value="Inappropriate behavior">Inappropriate behavior / harassment</option>
+      <option value="Fake or misleading ride">Fake or misleading ride</option>
+      <option value="Other">Other</option>
+    </select>
+    <label>Details <span class="muted">(at least 10 characters)</span></label>
+    <textarea id="rp-details" rows="4" minlength="10" maxlength="2000" placeholder="Describe what happened…" required></textarea>
+    <p id="rp-err" class="error"></p>
+    <div class="row">
+      <button class="btn danger" id="rp-submit">Submit Report</button>
+      <button class="btn" id="rp-cancel">Cancel</button>
+    </div>`);
+  $("#rp-cancel").onclick = closeModal;
+  $("#rp-submit").onclick = async () => {
+    const reason = $("#rp-reason").value;
+    const details = $("#rp-details").value.trim();
+    $("#rp-err").textContent = "";
+    if (details.length < 10) { $("#rp-err").textContent = "Details must be at least 10 characters."; return; }
+    $("#rp-submit").disabled = true;
+    try {
+      await api(`/api/requests/${requestId}/report`, { method: "POST", json: { reason, details } });
+      closeModal();
+      toast("Report submitted. Thank you.", 3500);
+    } catch (err) {
+      $("#rp-err").textContent = err.message;
+      $("#rp-submit").disabled = false;
+    }
+  };
 }
 
 function askAvailabilityOff() {
@@ -501,6 +656,10 @@ async function startCall(userId, name) {
 }
 
 async function handleSignal(msg) {
+  if (["request_created", "request_updated", "completion_requested", "completion_finalized", "request_cancelled", "cancelled"].includes(msg.type)) {
+    handleRideNotification(msg);
+    return;
+  }
   switch (msg.type) {
     case "call-offer":
       if (pc) return sendSignal(msg.from, { type: "call-end", reason: "busy" });

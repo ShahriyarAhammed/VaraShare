@@ -12,6 +12,18 @@ router = APIRouter()
 connections: dict[int, WebSocket] = {}
 
 
+async def notify_user(user_id: int, payload: dict) -> bool:
+    """Push a server-originated event to a connected user (no-op if offline)."""
+    peer = connections.get(user_id)
+    if not peer:
+        return False
+    try:
+        await peer.send_text(json.dumps(payload))
+        return True
+    except Exception:
+        return False
+
+
 def _can_call(a: int, b: int) -> bool:
     """Calls allowed only between users with an accepted/completed request."""
     with SessionLocal() as db:

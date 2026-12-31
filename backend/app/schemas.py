@@ -106,7 +106,7 @@ class RequestIn(BaseModel):
 
 
 class RequestStatusIn(BaseModel):
-    status: Literal["accepted", "rejected", "completed"]
+    status: Literal["accepted", "rejected", "completed", "cancelled"]
 
 
 class RequestOut(BaseModel):
@@ -119,6 +119,10 @@ class RequestOut(BaseModel):
     other_end_name: str
     other_departure_time: Optional[datetime] = None
     other_avg_rating: Optional[float]
+    # Two-step completion state
+    completion_requested_by: Optional[int] = None
+    completion_requested_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
     # Revealed only after the request is accepted
     other_user_id: Optional[int] = None
     other_name: Optional[str] = None
@@ -131,3 +135,8 @@ class ReviewIn(BaseModel):
     reviewee_id: int
     rating: int = Field(ge=1, le=5)
     comment: str = Field(default="", max_length=1000)
+
+
+class ReportIn(BaseModel):
+    reason: str = Field(min_length=1, max_length=100)
+    details: str = Field(min_length=10, max_length=2000)
