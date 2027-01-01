@@ -274,9 +274,9 @@ $$(".nav").forEach((n) => n.onclick = () => {
   if (view === "reviews") loadReviewsPage();
   if (view === "profile") loadProfile();
   // Keep Leaflet tiles/layout sized cleanly after tab & sheet transitions
-  requestAnimationFrame(() => map.invalidateSize());
+  requestAnimationFrame(() => { map.invalidateSize(); syncSheetHeight(); });
   clearTimeout(invalidateTimer);
-  invalidateTimer = setTimeout(() => map.invalidateSize(), 120);
+  invalidateTimer = setTimeout(() => { map.invalidateSize(); syncSheetHeight(); }, 140);
 });
 
 /* ---------------- PROFILE & AVAILABILITY (FR-01, FR-06) ---------------- */
@@ -344,6 +344,131 @@ $("#availability").onchange = async (e) => {
   } catch (err) { toast(err.message); e.target.checked = !e.target.checked; }
 };
 
+/* ---------------- BOTTOM SHEET (mobile, shared across all tabs) ---------------- */
+const SHEET_EXPANDED_VH = 0.69; // default on open: slightly higher than old 55%
+const SHEET_COLLAPSED_PEEK = 72; // visible peek above bottom nav (handle + a bit of content)
+let sheetState = "expanded";
+let sheetHeightPx = null;
+
+function isMobileSheet() { return window.matchMedia("(max-width: 768px)").matches; }
+
+function sheetLimits() {
+  const main = document.querySelector("main");
+  const h = main ? main.getBoundingClientRect().height : window.innerHeight * 0.7;
+  const nav = document.querySelector(".bottom-nav");
+  const navH = (isMobileSheet() && nav) ? nav.getBoundingClientRect().height : 0;
+  const maxH = Math.min(h * 0.9, h - 56); // leave map visible at top
+  const minH = Math.min(navH + SHEET_COLLAPSED_PEEK, maxH);
+  const expanded = Math.max(minH, Math.min(h * SHEET_EXPANDED_VH, maxH));
+  return { minH, maxH, expanded, containerH: h };
+}
+
+function applySheetHeight(px, animate = true) {
+  const sidebar = $("#sidebar");
+  if (!sidebar || !isMobileSheet()) return;
+  const { minH, maxH } = sheetLimits();
+  sheetHeightPx = Math.max(minH, Math.min(maxH, px));
+  sidebar.classList.toggle("snapping", animate);
+  sidebar.classList.toggle("dragging", !animate);
+  sidebar.style.height = `${Math.round(sheetHeightPx)}px`;
+}
+
+function setSheetState(state, animate = true) {
+  if (!isMobileSheet()) return;
+  sheetState = state;
+  const { minH, expanded } = sheetLimits();
+  applySheetHeight(state === "collapsed" ? minH : expanded, animate);
+  // Let Leaflet adapt to changed visible area.
+  requestAnimationFrame(() => map?.invalidateSize());
+  setTimeout(() => map?.invalidateSize(), animate ? 300 : 60);
+}
+
+function syncSheetHeight() {
+  if (!isMobileSheet()) {
+    const sidebar = $("#sidebar");
+    if (sidebar) { sidebar.style.height = ""; sidebar.classList.remove("snapping", "dragging"); }
+    return;
+  }
+  if (sheetHeightPx == null) setSheetState("expanded", false);
+  else applySheetHeight(sheetState === "collapsed" ? sheetLimits().minH : Math.max(sheetHeightPx, sheetLimits().expanded), false);
+}
+
+function initBottomSheet() {
+  const sidebar = $("#sidebar");
+  const handle = $("#sheet-handle");
+  if (!sidebar || !handle) return;
+
+  const onResize = () => {
+    if (!isMobileSheet()) { syncSheetHeight(); return; }
+    // Re-clamp to current viewport/orientation.
+    const { minH, expanded } = sheetLimits();
+    if (sheetState === "collapsed") applySheetHeight(minH, false);
+    else applySheetHeight(expanded, false);
+  };
+  window.addEventListener("resize", onResize);
+  window.addEventListener("orientationchange", () => setTimeout(onResize, 120));
+
+  let dragging = false;
+  let startY = 0;
+  let startH = 0;
+  let pointerId = null;
+  let moved = false;
+
+  const begin = (e) => {
+    if (!isMobileSheet()) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    dragging = true; moved = false;
+    pointerId = e.pointerId;
+    startY = e.clientY;
+    startH = sidebar.getBoundingClientRect().height;
+    sidebar.classList.add("dragging");
+    sidebar.classList.remove("snapping");
+    handle.setPointerCapture?.(e.pointerId);
+  };
+
+  const move = (e) => {
+    if (!dragging || e.pointerId !== pointerId) return;
+    const dy = startY - e.clientY; // drag up => taller
+    if (Math.abs(dy) > 6) moved = true;
+    applySheetHeight(startH + dy, false);
+    e.preventDefault();
+  };
+
+  const end = (e) => {
+    if (!dragging || (pointerId != null && e.pointerId !== pointerId)) return;
+    dragging = false;
+    sidebar.classList.remove("dragging");
+    const { minH, expanded, maxH } = sheetLimits();
+    const current = sidebar.getBoundingClientRect().height;
+    // Tap toggles when there was no meaningful drag.
+    if (!moved) {
+      setSheetState(sheetState === "collapsed" ? "expanded" : "collapsed");
+      return;
+    }
+    // Snap to nearest state (collapsed or expanded). Allow "extra expanded" if dragged very high.
+    const mid = (minH + expanded) / 2;
+    if (current > expanded + (maxH - expanded) * 0.45) {
+      applySheetHeight(maxH, true); sheetState = "expanded";
+    } else if (current >= mid) {
+      setSheetState("expanded");
+    } else {
+      setSheetState("collapsed");
+    }
+  };
+
+  handle.addEventListener("pointerdown", begin);
+  handle.addEventListener("pointermove", move);
+  handle.addEventListener("pointerup", end);
+  handle.addEventListener("pointercancel", end);
+  handle.addEventListener("click", (e) => {
+    // Keyboard/click accessibility (pointer tap handled above via moved flag).
+    if (e.detail === 0) setSheetState(sheetState === "collapsed" ? "expanded" : "collapsed");
+  });
+  handle.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSheetState(sheetState === "collapsed" ? "expanded" : "collapsed"); }
+  });
+}
+
 /* ---------------- MAP (FR-02, FR-03) ---------------- */
 const map = L.map("map").setView([23.8103, 90.4125], 12);
 // Free, keyless tile servers — automatically falls back if one fails/blocks.
@@ -364,7 +489,7 @@ function loadTiles() {
 }
 loadTiles();
 // The map is created while hidden (login screen) — recompute size whenever its container changes.
-new ResizeObserver(() => map.invalidateSize()).observe($("#map"));
+new ResizeObserver(() => { map.invalidateSize(); syncSheetHeight(); }).observe($("#map"));
 
 const pin = (fill, ring) => L.divIcon({ className: "", iconSize: [22, 22], iconAnchor: [11, 11],
   html: `<div style="box-sizing:border-box;width:22px;height:22px;border-radius:50%;background:${fill};border:4px solid ${ring};box-shadow:0 2px 6px rgba(31,36,51,.35)"></div>` });
@@ -385,7 +510,8 @@ function setPoint(which, lat, lng, name) {
     const { lat, lng } = ev.target.getLatLng();
     setPoint(which, lat, lng, (await reverseGeocode(lat, lng)) || points[which].name);
   });
-  drawRoute();
+  if (points.start && points.end) drawRoute();
+  else { clearRouteLine(); drawRadius(); map.setView([lat, lng], 14); }
 }
 
 async function reverseGeocode(lat, lng) {
@@ -424,18 +550,155 @@ function setupSearch(which) {
 }
 setupSearch("start"); setupSearch("end");
 
-// "Choose on Map" — custom name, saved only with this ride
+// "Choose on Map" — center pin overlay + "Tap icon to select"
+let pickNoteTimer = null;
+let suspendedPick = null; // { which, point, marker, hadRoute }
+
+function showPickNote(briefMs = 2200) {
+  const label = $("#pick-label");
+  if (!label) return;
+  label.classList.remove("hidden", "faded");
+  clearTimeout(pickNoteTimer);
+  if (briefMs > 0) {
+    pickNoteTimer = setTimeout(() => {
+      // Only hide if still in pick mode.
+      if (pickMode) label.classList.add("faded");
+    }, briefMs);
+  }
+}
+function hidePickNote() {
+  const label = $("#pick-label");
+  clearTimeout(pickNoteTimer);
+  pickNoteTimer = null;
+  if (label) { label.classList.add("hidden"); label.classList.remove("faded"); }
+}
+
+function clearRouteLine() {
+  if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
+  polyline = [];
+  $("#route-info").textContent = "";
+}
+
+function restoreSuspendedPick() {
+  if (!suspendedPick) return;
+  const { which, point, marker } = suspendedPick;
+  // Restore only if that field wasn't already replaced by a confirmed selection.
+  if (point && !markers[which]) {
+    points[which] = point;
+    markers[which] = marker;
+    if (marker && !map.hasLayer(marker)) marker.addTo(map);
+    $(`#${which}-input`).value = point.name || "";
+  }
+  suspendedPick = null;
+  drawRoute();
+}
+
+function suspendMarkerForPick(which) {
+  // Save current marker/point for this field so cancel can restore it.
+  suspendedPick = {
+    which,
+    point: points[which] ? { ...points[which] } : null,
+    marker: markers[which] || null,
+  };
+  // Hide only this field's marker; keep the other field visible.
+  if (markers[which]) {
+    map.removeLayer(markers[which]);
+    markers[which] = null;
+  }
+  // Temporarily clear this point so stale route/radius doesn't linger.
+  points[which] = null;
+  clearRouteLine();
+  drawRadius();
+}
+
 function startPick(which) {
+  // If already picking another/ same field, restore its previous marker first.
+  if (pickMode) restoreSuspendedPick();
   pickMode = which;
-  map.getContainer().style.cursor = "crosshair";
-  toast(`Click on the map to set the ${which === "start" ? "starting point" : "destination"}`);
+  suspendMarkerForPick(which);
+
+  const label = which === "start" ? "starting point" : "destination";
+  $("#pick-hint").textContent = `Drag map to position the ${label}, then tap the pin icon`;
+  $("#pick-hint").classList.remove("hidden");
+  $("#map-pick-overlay").classList.remove("hidden");
+  $("#map-pick-overlay").setAttribute("aria-hidden", "false");
+  showPickNote(2600);
+  // Collapse sheet so the map is visible (never fully hidden).
+  if (isMobileSheet()) setSheetState("collapsed");
 }
 $$("[data-pick]").forEach((b) => b.onclick = () => startPick(b.dataset.pick));
 
+function cancelPick(restore = true) {
+  hidePickNote();
+  $("#map-pick-overlay").classList.add("hidden");
+  $("#map-pick-overlay").setAttribute("aria-hidden", "true");
+  $("#pick-hint").classList.add("hidden");
+  const wasPicking = pickMode;
+  pickMode = null;
+  if (restore && wasPicking) restoreSuspendedPick();
+  else suspendedPick = null;
+}
+
+function getPickLatLng() {
+  // Use the exact visual tip of the pin (bottom-center of #pick-pin-btn) in map-container coordinates.
+  const pin = $("#pick-pin-btn");
+  const mapEl = map?.getContainer?.();
+  if (pin && mapEl) {
+    const pinRect = pin.getBoundingClientRect();
+    const mapRect = mapEl.getBoundingClientRect();
+    const tipX = (pinRect.left - mapRect.left) + (pinRect.width / 2);
+    const tipY = (pinRect.bottom - mapRect.top); // bottom tip
+    const ll = map.containerPointToLatLng([tipX, tipY]);
+    if (ll && Number.isFinite(ll.lat) && Number.isFinite(ll.lng)) return ll;
+  }
+  return map.getCenter();
+}
+
+async function confirmPick() {
+  if (!pickMode) return;
+  const which = pickMode;
+  const c = getPickLatLng();
+  const btn = $("#pick-pin-btn");
+  if (btn) btn.disabled = true;
+  hidePickNote();
+  try {
+    const suggested = (await reverseGeocode(c.lat, c.lng)) || `${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}`;
+    openModal(`
+      <h3>Name this location</h3>
+      <p class="muted">This custom name is saved only for this ride.</p>
+      <input id="custom-name" value="${esc(suggested)}" placeholder="e.g. Gate 2, My Office" />
+      <div class="row"><button class="btn primary" id="cn-ok">Use this location</button>
+      <button class="btn" id="cn-cancel">Cancel</button></div>`);
+    $("#custom-name").focus();
+    $("#cn-cancel").onclick = () => { closeModal(); /* keep pick mode active so user can adjust */ showPickNote(1800); };
+    $("#cn-ok").onclick = () => {
+      const name = $("#custom-name").value.trim();
+      if (!name) return;
+      // Confirmed selection replaces suspended marker for this field.
+      suspendedPick = null;
+      setPoint(which, c.lat, c.lng, name);
+      closeModal();
+      cancelPick(false);
+      if (isMobileSheet()) setSheetState("expanded");
+    };
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+$("#pick-pin-btn").onclick = confirmPick;
+$("#pick-label").onclick = confirmPick;
+$("#pick-cancel").onclick = () => { cancelPick(true); if (isMobileSheet()) setSheetState("expanded"); };
+
+// Show the note briefly after the user finishes dragging the map (unobtrusive).
+map.on("moveend", () => { if (pickMode) showPickNote(1800); });
+
+// Keep old direct-click behavior as a fallback when no overlay is active (desktop / safety).
 map.on("click", async (e) => {
   if (!pickMode) return;
+  // When overlay is active, let users pan the map; selection happens via tapping the pin icon.
+  if (!$("#map-pick-overlay").classList.contains("hidden")) return;
   const which = pickMode; pickMode = null;
-  map.getContainer().style.cursor = "";
   const suggested = (await reverseGeocode(e.latlng.lat, e.latlng.lng)) || "";
   openModal(`
     <h3>Name this location</h3>
@@ -853,7 +1116,9 @@ async function boot() {
     await loadMe();
     $("#auth-view").classList.add("hidden");
     $("#app-view").classList.remove("hidden");
-    setTimeout(() => map.invalidateSize(), 50);
+    initBottomSheet();
+    syncSheetHeight();
+    setTimeout(() => { map.invalidateSize(); syncSheetHeight(); }, 60);
     await loadMyRides();
     connectWS();
   } catch { logout(); }

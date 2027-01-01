@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#4338CA" />
   <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
-  <link rel="stylesheet" href="style.css?v=16" />
+  <link rel="stylesheet" href="style.css?v=19" />
 </head>
 <body>
   <!-- AUTH -->
@@ -59,6 +59,9 @@
 
     <main>
       <aside id="sidebar">
+        <div id="sheet-handle" class="sheet-handle" aria-label="Drag panel" role="button" tabindex="0">
+          <div class="sheet-handle-bar"></div>
+        </div>
         <!-- POST ROUTE -->
         <div class="panel" id="panel-post">
           <h3>Post a Route</h3>
@@ -153,7 +156,23 @@
           </div>
         </div>
       </aside>
-      <div id="map"></div>
+      <div id="map">
+        <div id="map-pick-overlay" class="hidden" aria-hidden="true">
+          <div class="pick-hint" id="pick-hint">Drag map to position the pin</div>
+          <div class="pick-center-anchor">
+            <div class="pick-label hidden" id="pick-label">Tap icon to select</div>
+            <button class="pick-pin-btn" id="pick-pin-btn" type="button" aria-label="Select this location">
+              <svg class="pick-pin" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 22s-7-6.2-7-11a7 7 0 1 1 14 0c0 4.8-7 11-7 11z" fill="#4F46E5" stroke="#FFFFFF" stroke-width="1.5"/>
+                <circle cx="12" cy="10" r="3" fill="#FFFFFF"/>
+              </svg>
+            </button>
+          </div>
+          <div class="pick-actions">
+            <button class="btn small" id="pick-cancel" type="button">Cancel</button>
+          </div>
+        </div>
+      </div>
     </main>
 
     <nav class="bottom-nav" aria-label="Main navigation">
@@ -200,7 +219,7 @@
   <div id="toast"></div>
 
   <script src="vendor/leaflet/leaflet.js"></script>
-  <script src="app.js?v=16"></script>
+  <script src="app.js?v=19"></script>
   <script>if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js");</script>
 </body>
 </html>
