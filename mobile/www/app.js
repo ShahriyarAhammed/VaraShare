@@ -200,9 +200,14 @@ function handleRideNotification(msg) {
   const text = msg.message || "Ride request update";
   notifyUserInApp(text, { extra: { type: msg.type, requestId: msg.request_id } });
   const onRequests = !$("#panel-requests").classList.contains("hidden");
-  if (onRequests) {
+  const rideEnded = ["completion_finalized", "request_cancelled", "cancelled"].includes(msg.type);
+  if (rideEnded) {
+    // Completed/cancelled rides invalidate cached matches and active route lists.
+    refreshRidesAndRequests().catch(() => {});
+  } else if (onRequests) {
     loadRequests().catch(() => {});
-  } else {
+  }
+  if (!onRequests) {
     requestsUnread += 1;
     updateRequestsBadge();
   }
@@ -755,7 +760,7 @@ function clearRouteState({ resetForm = false } = {}) {
       if (r) { r.value = 2; syncRangeFill(r); }
       if (rv) rv.textContent = "2";
     });
-    const dep = $("#departure"); if (dep) dep.value = "";
+    const dep = $("#departure-time"); if (dep) dep.value = "";
     const seats = $("#seats"); if (seats) seats.value = 1;
     const notes = $("#notes"); if (notes) notes.value = "";
     $("#start-sugg") && ($("#start-sugg").innerHTML = "");
@@ -903,9 +908,8 @@ function handleBackAction() {
   if (hasActiveRouteSelection()) {
     clearRouteState({ resetForm: true });
     selectedRide = null;
-    $("#post-btn") && ($("#post-btn").disabled = true);
     $$("#my-rides li").forEach((li) => li.classList.remove("selected"));
-    $("#matches") && ($("#matches").innerHTML = "");
+    clearMatches();
     return true;
   }
   // 5) Nothing active: allow default behavior (exit/minimize on native, browser history on web)
@@ -1038,26 +1042,131 @@ const simplify = (pts, max = 200) => pts.length <= max ? pts : pts.filter((_, i)
 
 /* ---------------- RIDES & MATCHES (FR-02, FR-04, FR-05) ---------------- */
 let selectedRide = null;
+let myRides = [];
 
-$("#post-ride").onclick = async () => {
-  $("#post-error").textContent = "";
-  if (!points.start || !points.end) { $("#post-error").textContent = "Select both starting point and destination."; return; }
-  const body = {
+function routeBodyFromForm() {
+  return {
     start_name: points.start.name, start_lat: points.start.lat, start_lng: points.start.lng,
     end_name: points.end.name, end_lat: points.end.lat, end_lng: points.end.lng,
     start_radius_km: +$("#start-radius").value, end_radius_km: +$("#end-radius").value,
     gender_pref: $("#gender-pref").value, departure_time: toIsoOrNull($("#departure-time").value),
     polyline: simplify(polyline),
   };
+}
+
+function clearMatches(message = "Search or select a route to see matches.") {
+  matchLayers.clearLayers();
+  const list = $("#matches");
+  if (list) list.innerHTML = `<li class="muted">${esc(message)}</li>`;
+}
+
+async function refreshRidesAndRequests() {
+  // Drop cached match results/layers and re-sync active routes and requests.
+  selectedRide = null;
+  clearMatches();
+  $$("#my-rides li").forEach((li) => li.classList.remove("selected"));
+  await Promise.allSettled([loadMyRides(), loadRequests()]);
+}
+
+function renderMatches(ms) {
+  matchLayers.clearLayers();
+  $("#matches").innerHTML = ms.length ? ms.map((m) => `
+    <li data-id="${m.ride_id}">
+      ${trustBlockHtml({ url: m.avatar_url, name: null, gender: m.gender, createdAt: m.owner_created_at, completed: m.completed_rides_count })}
+      <div>🟢 ${esc(m.start_name)}</div><div>🔴 ${esc(m.end_name)}</div>
+      <div class="muted">🕒 ${esc(fmtWhen(m.departure_time))}</div>
+      <div>${stars(m.avg_rating)} <span class="muted">(${m.review_count})</span></div>
+      <div class="muted">Start ${m.start_distance_km} km · End ${m.end_distance_km} km away</div>
+      <div class="row"><button class="btn small" data-act="rev">View Reviews</button>
+      <button class="btn small" data-act="show">Show on map</button>
+      <button class="btn small" data-act="req">Send Request</button></div></li>`).join("")
+    : '<li class="muted">No matching users found yet. Try a larger radius.</li>';
+  ms.forEach((m) => {
+    const pts = Array.isArray(m.polyline) && m.polyline.length >= 2
+      ? m.polyline
+      : [[m.start_lat, m.start_lng], [m.end_lat, m.end_lng]];
+    matchLayers.addLayer(L.polyline(pts, { color: "#4F46E5", weight: 3, opacity: .6, dashArray: "6 6" }));
+  });
+  $$("#matches li[data-id]").forEach((li) => {
+    const m = ms.find((x) => x.ride_id === +li.dataset.id);
+    li.querySelector("[data-act=rev]").onclick = () => showReviews(m.ride_id);
+    li.querySelector("[data-act=show]").onclick = () => map.fitBounds([[m.start_lat, m.start_lng], [m.end_lat, m.end_lng]], { padding: [40, 40] });
+    li.querySelector("[data-act=req]").onclick = async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        const fromRideId = await ensureRequestFromRideId();
+        await api(`/api/rides/${m.ride_id}/requests`, { method: "POST", json: { from_ride_id: fromRideId } });
+        btn.textContent = "Requested";
+        toast("Request sent");
+        loadRequests().catch(() => {});
+      } catch (err) {
+        btn.disabled = false;
+        toast(err.message);
+      }
+    };
+  });
+}
+
+async function ensureRequestFromRideId() {
+  // Reuse the currently selected active published route if it still matches the map points.
+  if (selectedRide && points.start && points.end) {
+    const r = myRides.find((x) => x.id === selectedRide && x.is_active);
+    if (r && Math.abs(r.start_lat - points.start.lat) < 1e-6
+        && Math.abs(r.start_lng - points.start.lng) < 1e-6
+        && Math.abs(r.end_lat - points.end.lat) < 1e-6
+        && Math.abs(r.end_lng - points.end.lng) < 1e-6) {
+      return r.id;
+    }
+  }
+  // Otherwise create from_ride_id on demand (only happens when sending a request).
+  if (!points.start || !points.end) throw new Error("Select both starting point and destination.");
+  const ride = await api("/api/rides", { method: "POST", json: routeBodyFromForm() });
+  selectedRide = ride.id;
+  await loadMyRides();
+  return ride.id;
+}
+
+// Publish own route explicitly ("Post this route").
+$("#post-ride").onclick = async () => {
+  $("#post-error").textContent = "";
+  if (!points.start || !points.end) { $("#post-error").textContent = "Select both starting point and destination."; return; }
+  const btn = $("#post-ride");
+  btn.disabled = true;
   try {
-    const ride = await api("/api/rides", { method: "POST", json: body });
+    const ride = await api("/api/rides", { method: "POST", json: routeBodyFromForm() });
     toast("Route posted");
+    selectedRide = ride.id;
     await loadMyRides();
-    selectRide(ride.id);
+    await selectRide(ride.id);
   } catch (err) { $("#post-error").textContent = err.message; }
+  finally { btn.disabled = false; }
 };
 
-let myRides = [];
+// Browse matches read-only via GET /api/rides/search — creates no DB rows.
+$("#search-matches").onclick = async () => {
+  $("#post-error").textContent = "";
+  if (!points.start || !points.end) { $("#post-error").textContent = "Select both starting point and destination."; return; }
+  const btn = $("#search-matches");
+  btn.disabled = true;
+  try {
+    const params = new URLSearchParams({
+      start_lat: String(points.start.lat),
+      start_lng: String(points.start.lng),
+      end_lat: String(points.end.lat),
+      end_lng: String(points.end.lng),
+      radius_km: String(Math.max(+$("#start-radius").value, +$("#end-radius").value)),
+      gender_pref: $("#gender-pref").value,
+    });
+    const depIso = toIsoOrNull($("#departure-time").value);
+    if (depIso) params.set("departure_time", depIso);
+    const ms = await api(`/api/rides/search?${params.toString()}`);
+    selectedRide = null;
+    $$("#my-rides li").forEach((li) => li.classList.remove("selected"));
+    renderMatches(ms);
+  } catch (err) { $("#post-error").textContent = err.message; }
+  finally { btn.disabled = false; }
+};
 async function loadMyRides() {
   myRides = (await api("/api/rides/mine")).filter((r) => r.is_active);
   $("#my-rides").innerHTML = myRides.length ? myRides.map((r) => `
@@ -1071,21 +1180,21 @@ async function loadMyRides() {
   $$("#my-rides li[data-id]").forEach((li) => {
     li.querySelector("[data-act=sel]").onclick = () => selectRide(+li.dataset.id);
     li.querySelector("[data-act=del]").onclick = async () => {
-      await api(`/api/rides/${li.dataset.id}`, { method: "DELETE" });
+      try {
+        await api(`/api/rides/${li.dataset.id}`, { method: "DELETE" });
+      } catch (err) { toast(err.message); return; }
       if (selectedRide === +li.dataset.id) {
         selectedRide = null;
-        $("#matches").innerHTML = "";
+        clearMatches();
         clearRouteState({ resetForm: true });
-        $("#post-btn").disabled = true;
       }
-      loadMyRides();
+      await loadMyRides();
     };
   });
 }
 
 async function selectRide(id) {
   const ride = myRides.find((r) => r.id === id);
-  selectedRide = id;
   // Clear stale map layers first, then apply the selected ride.
   clearRouteState({ resetForm: false });
   selectedRide = id;
@@ -1097,6 +1206,14 @@ async function selectRide(id) {
       if (val) val.textContent = ride[`${w}_radius_km`];
     });
     $("#gender-pref").value = ride.gender_pref;
+    const depInput = $("#departure-time");
+    if (depInput) {
+      const d = ride.departure_time ? new Date(ride.departure_time) : null;
+      if (d && !Number.isNaN(d.getTime())) {
+        const pad = (n) => String(n).padStart(2, "0");
+        depInput.value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      } else depInput.value = "";
+    }
     setPoint("start", ride.start_lat, ride.start_lng, ride.start_name);
     setPoint("end", ride.end_lat, ride.end_lng, ride.end_name);
   }
@@ -1109,29 +1226,7 @@ async function loadMatches() {
   matchLayers.clearLayers();
   try {
     const ms = await api(`/api/rides/${selectedRide}/matches`);
-    $("#matches").innerHTML = ms.length ? ms.map((m) => `
-      <li data-id="${m.ride_id}">
-        ${trustBlockHtml({ url: m.avatar_url, name: null, gender: m.gender, createdAt: m.owner_created_at, completed: m.completed_rides_count })}
-        <div>🟢 ${esc(m.start_name)}</div><div>🔴 ${esc(m.end_name)}</div>
-        <div class="muted">🕒 ${esc(fmtWhen(m.departure_time))}</div>
-        <div>${stars(m.avg_rating)} <span class="muted">(${m.review_count})</span></div>
-        <div class="muted">Start ${m.start_distance_km} km · End ${m.end_distance_km} km away</div>
-        <div class="row"><button class="btn small" data-act="rev">View Reviews</button>
-        <button class="btn small" data-act="show">Show on map</button>
-        <button class="btn small" data-act="req">Send Request</button></div></li>`).join("")
-      : '<li class="muted">No matching users found yet. Try a larger radius.</li>';
-    ms.forEach((m) => matchLayers.addLayer(L.polyline(m.polyline.length ? m.polyline : [[m.start_lat, m.start_lng], [m.end_lat, m.end_lng]], { color: "#4F46E5", weight: 3, opacity: .6, dashArray: "6 6" })));
-    $$("#matches li[data-id]").forEach((li) => {
-      const m = ms.find((x) => x.ride_id === +li.dataset.id);
-      li.querySelector("[data-act=rev]").onclick = () => showReviews(m.ride_id);
-      li.querySelector("[data-act=show]").onclick = () => map.fitBounds([[m.start_lat, m.start_lng], [m.end_lat, m.end_lng]], { padding: [40, 40] });
-      li.querySelector("[data-act=req]").onclick = async (e) => {
-        try {
-          await api(`/api/rides/${m.ride_id}/requests`, { method: "POST", json: { from_ride_id: selectedRide } });
-          e.target.disabled = true; e.target.textContent = "Requested"; toast("Request sent");
-        } catch (err) { toast(err.message); }
-      };
-    });
+    renderMatches(ms);
   } catch (err) { $("#matches").innerHTML = `<li class="error">${esc(err.message)}</li>`; }
 }
 
@@ -1187,7 +1282,11 @@ async function loadRequests() {
       b.disabled = true;
       try {
         const updated = await api(`/api/requests/${r.id}`, { method: "PATCH", json: { status: act } });
-        await loadRequests();
+        if (act === "cancelled" || (act === "completed" && updated.status === "completed")) {
+          await refreshRidesAndRequests();
+        } else {
+          await loadRequests();
+        }
         if (act === "accepted") {
           askAvailabilityOff();
           toast("Ride request accepted", 3000);

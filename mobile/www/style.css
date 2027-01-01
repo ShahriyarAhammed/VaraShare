@@ -340,6 +340,10 @@ label b { color: var(--accent); }
 }
 .btn.ghost:hover { background: #EEF0FF; }
 .btn:disabled { opacity: .5; cursor: not-allowed; transform: none; }
+.publish-route-btn {
+  width: 100%; margin-top: 8px; background: #EEF0FF; border-color: #C7D2FE; color: var(--primary);
+}
+.publish-route-btn:hover { background: #E0E7FF; border-color: var(--primary); }
 
 /* ---------- Tabs ---------- */
 .tabs {

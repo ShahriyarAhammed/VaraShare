@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
-  <link rel="stylesheet" href="style.css?v=32" />
+  <link rel="stylesheet" href="style.css?v=33" />
 </head>
 <body>
   <!-- ONBOARDING (first visit only) -->
@@ -304,14 +304,15 @@
           <input id="departure-time" type="datetime-local" />
 
           <p id="route-info" class="muted"></p>
-          <button class="btn primary" id="post-ride">Post Route & Find Matches</button>
+          <button class="btn primary" id="search-matches" type="button">Search Matches</button>
+          <button class="btn publish-route-btn" id="post-ride" type="button">Post this route</button>
           <p id="post-error" class="error"></p>
 
           <h3>My Routes</h3>
           <ul id="my-rides" class="list"></ul>
 
           <h3>Matches</h3>
-          <ul id="matches" class="list"><li class="muted">Post or select a route to see matches.</li></ul>
+          <ul id="matches" class="list"><li class="muted">Search or select a route to see matches.</li></ul>
         </div>
 
         <!-- REQUESTS -->
@@ -427,7 +428,7 @@
   <div id="toast"></div>
 
   <script src="vendor/leaflet/leaflet.js"></script>
-  <script src="app.js?v=32"></script>
+  <script src="app.js?v=33"></script>
   <script>if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js");</script>
 </body>
 </html>
