@@ -276,9 +276,9 @@ $$(".nav").forEach((n) => n.onclick = () => {
   if (view === "reviews") loadReviewsPage();
   if (view === "profile") loadProfile();
   // Keep Leaflet tiles/layout sized cleanly after tab & sheet transitions
-  requestAnimationFrame(() => { map.invalidateSize(); syncSheetHeight(); });
+  requestAnimationFrame(() => { map.invalidateSize({ animate: false, pan: false }); syncSheetHeight(); });
   clearTimeout(invalidateTimer);
-  invalidateTimer = setTimeout(() => { map.invalidateSize(); syncSheetHeight(); }, 140);
+  invalidateTimer = setTimeout(() => { map.invalidateSize({ animate: false, pan: false }); syncSheetHeight(); }, 140);
 });
 
 /* ---------------- PROFILE & AVAILABILITY (FR-01, FR-06) ---------------- */
@@ -381,8 +381,8 @@ function setSheetState(state, animate = true) {
   const { minH, expanded } = sheetLimits();
   applySheetHeight(state === "collapsed" ? minH : expanded, animate);
   // Let Leaflet adapt to changed visible area.
-  requestAnimationFrame(() => map?.invalidateSize());
-  setTimeout(() => map?.invalidateSize(), animate ? 300 : 60);
+  requestAnimationFrame(() => map?.invalidateSize({ animate: false, pan: false }));
+  setTimeout(() => map?.invalidateSize({ animate: false, pan: false }), animate ? 320 : 80);
 }
 
 function syncSheetHeight() {
@@ -472,26 +472,44 @@ function initBottomSheet() {
 }
 
 /* ---------------- MAP (FR-02, FR-03) ---------------- */
-const map = L.map("map").setView([23.8103, 90.4125], 12);
+const map = L.map("map", {
+  zoomControl: true,
+  preferCanvas: false,
+  zoomSnap: 1,
+  zoomDelta: 1,
+  wheelPxPerZoomLevel: 120,
+  maxZoom: 21,
+}).setView([23.8103, 90.4125], 12);
 // Free, keyless tile servers — automatically falls back if one fails/blocks.
+// Primary is the default OpenStreetMap map (original road colors/labels).
+// Keep maxZoom 21 for close-in readability on phones, with maxNativeZoom 19
+// to match OSM's native tile availability (Leaflet scales the last native zoom).
 const TILE_SOURCES = [
-  ["https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap contributors" }],
-  ["https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png", { subdomains: "abc", maxZoom: 19, attribution: "&copy; OpenStreetMap France" }],
-  ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "Tiles &copy; Esri" }],
+  ["https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 21, maxNativeZoom: 19, attribution: "&copy; OpenStreetMap contributors" }],
+  ["https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png", { subdomains: "abc", maxZoom: 21, maxNativeZoom: 19, attribution: "&copy; OpenStreetMap France" }],
+  ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", { maxZoom: 21, maxNativeZoom: 19, attribution: "Tiles &copy; Esri" }],
 ];
 let tileIdx = 0, tileErrors = 0, tileLayer = null;
 function loadTiles() {
   if (tileLayer) map.removeLayer(tileLayer);
   const [url, opts] = TILE_SOURCES[tileIdx];
   tileErrors = 0;
-  tileLayer = L.tileLayer(url, opts).addTo(map);
+  tileLayer = L.tileLayer(url, {
+    ...opts,
+    crossOrigin: true,
+    updateWhenIdle: false,
+    keepBuffer: 2,
+  }).addTo(map);
   tileLayer.on("tileerror", () => {
     if (++tileErrors > 4 && tileIdx < TILE_SOURCES.length - 1) { tileIdx++; loadTiles(); }
   });
 }
 loadTiles();
 // The map is created while hidden (login screen) — recompute size whenever its container changes.
-new ResizeObserver(() => { map.invalidateSize(); syncSheetHeight(); }).observe($("#map"));
+new ResizeObserver(() => { map.invalidateSize({ animate: false }); syncSheetHeight(); }).observe($("#map"));
+window.addEventListener("resize", () => { map.invalidateSize({ animate: false }); }, { passive: true });
+window.addEventListener("orientationchange", () => setTimeout(() => map.invalidateSize({ animate: false }), 120));
+document.addEventListener("visibilitychange", () => { if (!document.hidden) setTimeout(() => map.invalidateSize({ animate: false }), 60); });
 
 const pin = (fill, ring) => L.divIcon({ className: "", iconSize: [22, 22], iconAnchor: [11, 11],
   html: `<div style="box-sizing:border-box;width:22px;height:22px;border-radius:50%;background:${fill};border:4px solid ${ring};box-shadow:0 2px 6px rgba(31,36,51,.35)"></div>` });
@@ -501,6 +519,135 @@ const points = { start: null, end: null };
 const markers = { start: null, end: null };
 let routeLine = null, radiusCircles = [], polyline = [], matchLayers = L.layerGroup().addTo(map);
 let pickMode = null;
+let userHasMovedMap = false;
+let initialLocateDone = false;
+let locatingInFlight = false;
+let userLocationMarker = null;
+let userLocationAccuracy = null;
+
+function markUserMapInteraction(e) {
+  // Only treat real user interaction as "manual map move" (ignore programmatic moves).
+  if (e && e.originalEvent) userHasMovedMap = true;
+}
+map.on("dragstart zoomstart", markUserMapInteraction);
+
+function canAutoCenterOnUser() {
+  if (!token) return false;
+  if ($("#app-view")?.classList.contains("hidden")) return false;
+  if (userHasMovedMap) return false;
+  if (initialLocateDone) return false;
+  if (pickMode) return false;
+  if (points.start || points.end) return false;
+  return true;
+}
+
+function showUserLocation(lat, lng, accuracy) {
+  const latlng = [lat, lng];
+  if (!userLocationMarker) {
+    userLocationMarker = L.circleMarker(latlng, {
+      radius: 7, color: "#FFFFFF", weight: 3, fillColor: "#3B82F6", fillOpacity: 1,
+    }).addTo(map).bindTooltip("Your location");
+  } else {
+    userLocationMarker.setLatLng(latlng);
+  }
+  const radius = Math.max(20, Math.min(Number(accuracy) || 40, 250));
+  if (!userLocationAccuracy) {
+    userLocationAccuracy = L.circle(latlng, {
+      radius, color: "#3B82F6", weight: 1, fillColor: "#3B82F6", fillOpacity: 0.12,
+    }).addTo(map);
+  } else {
+    userLocationAccuracy.setLatLng(latlng);
+    userLocationAccuracy.setRadius(radius);
+  }
+}
+
+async function getCurrentPositionSafe() {
+  // Prefer Capacitor Geolocation when available (proper Android runtime prompt via plugin bridge).
+  try {
+    const mod = await import("@capacitor/geolocation");
+    const Geo = mod?.Geolocation;
+    if (Geo?.getCurrentPosition) {
+      try {
+        // Request/check permissions when API exists; ignore failures and still attempt.
+        if (Geo.requestPermissions) {
+          await Geo.requestPermissions({ permissions: ["location"] });
+        } else if (Geo.checkPermissions) {
+          await Geo.checkPermissions();
+        }
+      } catch {}
+      const pos = await Geo.getCurrentPosition({
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 300000,
+      });
+      const lat = pos?.coords?.latitude;
+      const lng = pos?.coords?.longitude;
+      const accuracy = pos?.coords?.accuracy;
+      if (Number.isFinite(lat) && Number.isFinite(lng)) return { lat, lng, accuracy };
+    }
+  } catch {
+    // Plugin not installed/available; fall back to browser geolocation.
+  }
+
+  if (!("geolocation" in navigator)) return null;
+  return await new Promise((resolve) => {
+    navigator.geolocation.getCurrentPosition((pos) => {
+      const lat = pos?.coords?.latitude;
+      const lng = pos?.coords?.longitude;
+      const accuracy = pos?.coords?.accuracy;
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) { resolve(null); return; }
+      resolve({ lat, lng, accuracy });
+    }, () => resolve(null), {
+      enableHighAccuracy: true,
+      timeout: 10000,
+      maximumAge: 300000,
+    });
+  });
+}
+
+async function locateUser({ reason = "auto" } = {}) {
+  if (locatingInFlight) return false;
+  if (reason === "auto" && !canAutoCenterOnUser()) return false;
+
+  locatingInFlight = true;
+  try {
+    // Ensure map layout is correct before moving (sheet/layout transitions).
+    try { map.invalidateSize({ animate: false, pan: false }); } catch {}
+    syncSheetHeight?.();
+
+    const pos = await getCurrentPositionSafe();
+    if (!pos) {
+      if (reason === "auto") initialLocateDone = true; // don't retry aggressively
+      return false;
+    }
+
+    // Always show blue-dot + accuracy ring when we have a fix (non-blocking UI).
+    // Only auto-center on first lock when user hasn't manually moved/selected points.
+    const allowCenter = canAutoCenterOnUser();
+    if (reason === "auto" && !allowCenter && initialLocateDone) return false;
+    showUserLocation(pos.lat, pos.lng, pos.accuracy);
+
+    if (reason === "auto") {
+      if (allowCenter) {
+        const targetZoom = Math.max(map.getZoom() || 12, 16);
+        map.setView([pos.lat, pos.lng], targetZoom, { animate: false });
+        initialLocateDone = true;
+      } else {
+        // Got a fix but user already interacted/chose points; don't override view.
+        initialLocateDone = true;
+      }
+    } else if (allowCenter) {
+      const targetZoom = Math.max(map.getZoom() || 12, 16);
+      map.setView([pos.lat, pos.lng], targetZoom, { animate: true });
+    }
+    return true;
+  } catch {
+    if (reason === "auto") initialLocateDone = true;
+    return false;
+  } finally {
+    locatingInFlight = false;
+  }
+}
 
 function setPoint(which, lat, lng, name) {
   points[which] = { lat, lng, name };
@@ -578,7 +725,45 @@ function hidePickNote() {
 function clearRouteLine() {
   if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
   polyline = [];
-  $("#route-info").textContent = "";
+  const info = $("#route-info");
+  if (info) info.textContent = "";
+}
+
+function clearRouteState({ resetForm = false } = {}) {
+  // Cancel any in-progress map pick and restore nothing (we're clearing).
+  if (pickMode) cancelPick(false);
+  suspendedPick = null;
+
+  ["start", "end"].forEach((w) => {
+    if (markers[w]) { map.removeLayer(markers[w]); markers[w] = null; }
+    points[w] = null;
+    const input = $(`#${w}-input`);
+    if (resetForm && input) input.value = "";
+  });
+
+  clearRouteLine();
+  if (radiusCircles.length) {
+    radiusCircles.forEach((c) => map.removeLayer(c));
+    radiusCircles = [];
+  }
+  matchLayers.clearLayers();
+
+  if (resetForm) {
+    ["start", "end"].forEach((w) => {
+      const r = $(`#${w}-radius`);
+      const rv = $(`#${w}-radius-val`);
+      if (r) { r.value = 2; syncRangeFill(r); }
+      if (rv) rv.textContent = "2";
+    });
+    const dep = $("#departure"); if (dep) dep.value = "";
+    const seats = $("#seats"); if (seats) seats.value = 1;
+    const notes = $("#notes"); if (notes) notes.value = "";
+    $("#start-sugg") && ($("#start-sugg").innerHTML = "");
+    $("#end-sugg") && ($("#end-sugg").innerHTML = "");
+  }
+
+  // Keep map crisp after layout/state changes.
+  try { map.invalidateSize({ animate: false, pan: false }); } catch {}
 }
 
 function restoreSuspendedPick() {
@@ -618,6 +803,11 @@ function startPick(which) {
   if (pickMode) restoreSuspendedPick();
   pickMode = which;
   suspendMarkerForPick(which);
+  // Push a history state so Android/web back can cancel pick mode first.
+  try {
+    const st = history.state || {};
+    if (!st.vsPick) history.pushState({ ...st, vsPick: true }, "");
+  } catch {}
 
   const label = which === "start" ? "starting point" : "destination";
   $("#pick-hint").textContent = `Drag map to position the ${label}, then tap the pin icon`;
@@ -639,6 +829,7 @@ function cancelPick(restore = true) {
   pickMode = null;
   if (restore && wasPicking) restoreSuspendedPick();
   else suspendedPick = null;
+  try { history.replaceState({ ...(history.state || {}), vsPick: false }, ""); } catch {}
 }
 
 function getPickLatLng() {
@@ -694,6 +885,75 @@ $("#pick-cancel").onclick = () => { cancelPick(true); if (isMobileSheet()) setSh
 
 // Show the note briefly after the user finishes dragging the map (unobtrusive).
 map.on("moveend", () => { if (pickMode) showPickNote(1800); });
+
+/* ---------------- BACK BUTTON / ESCAPE (Android + web) ---------------- */
+function hasActiveRouteSelection() {
+  return !!(points.start || points.end || markers.start || markers.end || routeLine || (radiusCircles && radiusCircles.length) || suspendedPick || pickMode);
+}
+
+function handleBackAction() {
+  // 1) Modal open -> close
+  const modal = $("#modal");
+  if (modal && !modal.classList.contains("hidden")) { closeModal(); return true; }
+  // 2) Active map pick mode -> cancel and restore previous point
+  if (pickMode) { cancelPick(true); if (isMobileSheet()) setSheetState("expanded"); return true; }
+  // 3) Mobile sheet expanded -> collapse (keeps user in map/home context)
+  if (isMobileSheet() && sheetState !== "collapsed") { setSheetState("collapsed"); return true; }
+  // 4) Temporary selected route/points/markers -> clear map state
+  if (hasActiveRouteSelection()) {
+    clearRouteState({ resetForm: true });
+    selectedRide = null;
+    $("#post-btn") && ($("#post-btn").disabled = true);
+    $$("#my-rides li").forEach((li) => li.classList.remove("selected"));
+    $("#matches") && ($("#matches").innerHTML = "");
+    return true;
+  }
+  // 5) Nothing active: allow default behavior (exit/minimize on native, browser history on web)
+  return false;
+}
+
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && handleBackAction()) e.preventDefault();
+});
+
+// Web/PWA fallback for hardware/browser back.
+function ensureBackState() {
+  try {
+    const st = history.state || {};
+    if (!st.vsRoot) history.replaceState({ ...st, vsRoot: true, vsPick: false }, "");
+  } catch {}
+}
+ensureBackState();
+window.addEventListener("popstate", () => {
+  // If we consumed a pick-state entry, just normalize.
+  const st = history.state || {};
+  if (st.vsPick && !pickMode) { try { history.replaceState({ ...st, vsPick: false }, ""); } catch {} }
+  if (handleBackAction()) {
+    // Re-push root state so next back press can be handled in-app.
+    try { history.pushState({ ...(history.state || {}), vsRoot: true, vsPick: false }, ""); } catch {}
+  } else {
+    // Default home state: allow exit. Re-add sentinel if browser didn't navigate away.
+    setTimeout(() => {
+      if (!document.hidden) { try { history.pushState({ ...(history.state || {}), vsRoot: true, vsPick: false }, ""); } catch {} }
+    }, 0);
+  }
+});
+
+async function setupNativeBackButton() {
+  try {
+    const mod = await import("@capacitor/app");
+    const App = mod?.App;
+    if (!App?.addListener) return;
+    App.addListener("backButton", () => {
+      if (handleBackAction()) return;
+      // Clean default state: exit/minimize app.
+      try { App.exitApp(); } catch {}
+    });
+  } catch {
+    // Capacitor App plugin not available in plain web build; popstate fallback above applies.
+  }
+}
+setupNativeBackButton();
 
 // Keep old direct-click behavior as a fallback when no overlay is active (desktop / safety).
 map.on("click", async (e) => {
@@ -812,26 +1072,32 @@ async function loadMyRides() {
     li.querySelector("[data-act=sel]").onclick = () => selectRide(+li.dataset.id);
     li.querySelector("[data-act=del]").onclick = async () => {
       await api(`/api/rides/${li.dataset.id}`, { method: "DELETE" });
-      if (selectedRide === +li.dataset.id) { selectedRide = null; $("#matches").innerHTML = ""; matchLayers.clearLayers(); }
+      if (selectedRide === +li.dataset.id) {
+        selectedRide = null;
+        $("#matches").innerHTML = "";
+        clearRouteState({ resetForm: true });
+        $("#post-btn").disabled = true;
+      }
       loadMyRides();
     };
   });
 }
 
 async function selectRide(id) {
-  selectedRide = id;
   const ride = myRides.find((r) => r.id === id);
+  selectedRide = id;
+  // Clear stale map layers first, then apply the selected ride.
+  clearRouteState({ resetForm: false });
+  selectedRide = id;
   if (ride) {
     ["start", "end"].forEach((w) => {
       const input = $(`#${w}-radius`);
-      input.value = ride[`${w}_radius_km`];
-      $(`#${w}-radius-val`).textContent = ride[`${w}_radius_km`];
-      syncRangeFill(input);
+      if (input) { input.value = ride[`${w}_radius_km`]; syncRangeFill(input); }
+      const val = $(`#${w}-radius-val`);
+      if (val) val.textContent = ride[`${w}_radius_km`];
     });
     $("#gender-pref").value = ride.gender_pref;
-    points.start = null; points.end = null;
     setPoint("start", ride.start_lat, ride.start_lng, ride.start_name);
-    points.end = null;
     setPoint("end", ride.end_lat, ride.end_lng, ride.end_name);
   }
   $$("#my-rides li").forEach((li) => li.classList.toggle("selected", +li.dataset.id === id));
@@ -1232,7 +1498,14 @@ function startApp() {
   // First-visit: show onboarding before login/signup. Logged-in or returning users bypass.
   if (!token && !localStorage.getItem(ONBOARDING_KEY)) {
     $("#auth-view").classList.add("hidden");
-    $("#onboarding-view").classList.remove("hidden");
+    const onboarding = $("#onboarding-view");
+    onboarding.classList.remove("hidden");
+    // Subtle one-time entrance animation for the first onboarding screen only.
+    const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!reduceMotion) {
+      onboarding.classList.add("entering");
+      setTimeout(() => onboarding.classList.remove("entering"), 450);
+    }
     initOnboarding();
     return;
   }
@@ -1250,7 +1523,11 @@ async function boot() {
     $("#app-view").classList.remove("hidden");
     initBottomSheet();
     syncSheetHeight();
-    setTimeout(() => { map.invalidateSize(); syncSheetHeight(); }, 60);
+    setTimeout(() => { map.invalidateSize({ animate: false, pan: false }); syncSheetHeight(); }, 60);
+    setTimeout(() => { map.invalidateSize({ animate: false, pan: false }); }, 260);
+    // Best-effort: center on user's current location once after authenticated map is active.
+    // No blocking prompt/error; falls back to default center on denial/unavailable.
+    setTimeout(() => { locateUser({ reason: "auto" }); }, 450);
     await loadMyRides();
     connectWS();
   } catch { logout(); }

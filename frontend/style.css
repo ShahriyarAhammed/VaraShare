@@ -149,6 +149,21 @@ h4 { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacin
 .onboarding-dot.active { width: 28px; background: var(--primary); }
 .onboarding-next.btn.primary { width: 100%; max-width: 360px; min-height: 52px; font-size: 16px; }
 
+/* First onboarding step only: subtle entrance (no heavy animation elsewhere). */
+#onboarding-view.entering .onboarding-slide[data-onboard-step="0"] .onboarding-illust,
+#onboarding-view.entering .onboarding-slide[data-onboard-step="0"] .onboarding-kicker,
+#onboarding-view.entering .onboarding-slide[data-onboard-step="0"] h2,
+#onboarding-view.entering .onboarding-slide[data-onboard-step="0"] .onboarding-desc {
+  animation: onboardFadeUp .32s ease-out both;
+}
+#onboarding-view.entering .onboarding-slide[data-onboard-step="0"] .onboarding-kicker { animation-delay: .04s; }
+#onboarding-view.entering .onboarding-slide[data-onboard-step="0"] h2 { animation-delay: .08s; }
+#onboarding-view.entering .onboarding-slide[data-onboard-step="0"] .onboarding-desc { animation-delay: .12s; }
+@keyframes onboardFadeUp {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 @media (max-width: 420px) {
   #onboarding-view { padding-left: 16px; padding-right: 16px; }
   .onboarding-desc { max-width: 30ch; }
@@ -592,7 +607,26 @@ main { display: flex; height: calc(100dvh - 64px - env(safe-area-inset-top)); mi
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 /* ---------- Leaflet ---------- */
-.leaflet-tile { transition: opacity .4s ease; }
+.leaflet-container {
+  background: #EEF0FF;
+  font: inherit;
+  /* Prevent accidental browser text/image softening artifacts in WebView. */
+  -webkit-tap-highlight-color: transparent;
+}
+#map, .leaflet-container {
+  /* Avoid fractional scaling blur in some WebViews; keep crisp raster tiles. */
+  transform: translateZ(0);
+}
+.leaflet-tile {
+  transition: opacity .4s ease;
+  image-rendering: auto;
+  backface-visibility: hidden;
+  outline: 1px solid transparent; /* reduces seam/edge artifacts in some Android WebViews */
+}
+.leaflet-pane,
+.leaflet-tile-pane,
+.leaflet-overlay-pane,
+.leaflet-marker-pane { transform: translateZ(0); }
 .leaflet-control-zoom { border: none !important; box-shadow: var(--shadow) !important; border-radius: 12px !important; overflow: hidden; }
 .leaflet-control-zoom a { width: 36px !important; height: 36px !important; line-height: 36px !important; }
 .leaflet-tooltip { border-radius: 8px; border: none; box-shadow: var(--shadow); font-family: inherit; font-weight: 600; background: var(--surface); color: var(--text); }
@@ -662,6 +696,13 @@ input:focus, select:focus, textarea:focus { transform: translateY(-1px); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+  #onboarding-view.entering .onboarding-slide[data-onboard-step="0"] .onboarding-illust,
+  #onboarding-view.entering .onboarding-slide[data-onboard-step="0"] .onboarding-kicker,
+  #onboarding-view.entering .onboarding-slide[data-onboard-step="0"] h2,
+  #onboarding-view.entering .onboarding-slide[data-onboard-step="0"] .onboarding-desc {
+    animation: none !important;
+    transform: none !important;
+  }
 }
 
 /* ---------- Bottom nav (mobile) ---------- */

@@ -1,5 +1,5 @@
 // Minimal service worker so the web app is installable (PWA). Network-first, no API caching.
-const CACHE = "varashare-v26";
+const CACHE = "varashare-v32";
 const ASSETS = ["/", "/index.html", "/style.css", "/app.js", "/manifest.json",
   "/brand-logo.png", "/icon-192.png", "/icon-512.png", "/favicon.png", "/apple-touch-icon.png",
   "/vendor/leaflet/leaflet.js", "/vendor/leaflet/leaflet.css"];

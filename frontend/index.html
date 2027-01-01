@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
-  <link rel="stylesheet" href="style.css?v=26" />
+  <link rel="stylesheet" href="style.css?v=32" />
 </head>
 <body>
   <!-- ONBOARDING (first visit only) -->
@@ -25,7 +25,7 @@
 
       <div class="onboarding-viewport" id="onboarding-viewport">
         <div class="onboarding-track" id="onboarding-track">
-          <article class="onboarding-slide">
+          <article class="onboarding-slide" data-onboard-step="0">
             <div class="onboarding-illust" aria-hidden="true">
               <svg viewBox="0 0 220 180" xmlns="http://www.w3.org/2000/svg" role="img">
                 <defs>
@@ -427,7 +427,7 @@
   <div id="toast"></div>
 
   <script src="vendor/leaflet/leaflet.js"></script>
-  <script src="app.js?v=26"></script>
+  <script src="app.js?v=32"></script>
   <script>if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js");</script>
 </body>
 </html>
