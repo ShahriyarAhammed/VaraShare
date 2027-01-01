@@ -37,37 +37,169 @@ h3 { font-size: 18px; font-weight: 700; margin: 22px 0 12px; }
 h3:first-child { margin-top: 0; }
 h4 { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 22px 0 10px; }
 
+/* ---------- Onboarding ---------- */
+#onboarding-view {
+  min-height: 100dvh;
+  padding: calc(14px + env(safe-area-inset-top)) 20px calc(18px + env(safe-area-inset-bottom));
+  align-items: stretch;
+  justify-content: center;
+}
+.onboarding-card {
+  width: min(560px, 100%);
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  border-radius: 0;
+  overflow: visible;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: clamp(10px, 2.2dvh, 24px);
+  min-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 32px);
+}
+.onboarding-top {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin: 0;
+}
+.onboarding-brand {
+  font-family: "Space Grotesk", "Plus Jakarta Sans", sans-serif;
+  font-size: 22px; font-weight: 800;
+  background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.btn-link {
+  background: none; border: none; padding: 8px 4px;
+  color: var(--muted); font: inherit; font-size: 14px; font-weight: 600;
+  cursor: pointer;
+}
+.btn-link:hover { color: var(--primary); }
+
+.onboarding-viewport {
+  overflow: hidden;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+}
+.onboarding-viewport.dragging { cursor: grabbing; }
+.onboarding-track {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  transition: transform .32s cubic-bezier(.22, 1, .36, 1);
+  will-change: transform;
+}
+.onboarding-viewport.dragging .onboarding-track { transition: none; }
+.onboarding-slide {
+  min-width: 100%;
+  padding: 0 4px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.onboarding-illust {
+  width: min(100%, clamp(260px, 72vw, 420px));
+  margin: 0 auto clamp(14px, 2.6dvh, 28px);
+}
+.onboarding-illust svg {
+  width: 100%; height: auto; display: block;
+  filter: drop-shadow(0 14px 26px rgba(79,70,229,.10));
+}
+.onboarding-kicker {
+  margin: 0 0 8px;
+  font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
+  color: var(--primary);
+}
+.onboarding-slide h2 {
+  margin: 0 0 12px;
+  font-size: clamp(30px, 6.2vw, 44px);
+  line-height: 1.1; color: var(--text);
+}
+.onboarding-desc {
+  margin: 0 auto;
+  max-width: 34ch;
+  font-size: clamp(15px, 2.2vw, 18px);
+  line-height: 1.7; color: var(--muted);
+}
+.onboarding-footer {
+  margin-top: 4px;
+  display: flex; flex-direction: column; align-items: center; gap: 18px;
+}
+.onboarding-dots { display: flex; gap: 10px; align-items: center; justify-content: center; }
+.onboarding-dot {
+  width: 10px; height: 10px; padding: 0; border: none; border-radius: 999px;
+  background: #D6DAEA; cursor: pointer;
+  transition: width .2s ease, background .2s ease, transform .2s ease;
+}
+.onboarding-dot:hover { transform: scale(1.15); }
+.onboarding-dot.active { width: 28px; background: var(--primary); }
+.onboarding-next.btn.primary { width: 100%; max-width: 360px; min-height: 52px; font-size: 16px; }
+
+@media (max-width: 420px) {
+  #onboarding-view { padding-left: 16px; padding-right: 16px; }
+  .onboarding-desc { max-width: 30ch; }
+}
+
 /* ---------- Auth ---------- */
 .center {
-  min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;
+  min-height: 100dvh;
+  display: flex; align-items: flex-start; justify-content: center;
+  padding: calc(20px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom));
   background:
-    radial-gradient(1000px 500px at 0% 0%, rgba(79, 70, 229, .18) 0%, transparent 60%),
-    linear-gradient(160deg, #FFFFFF, #EEF0FF);
+    radial-gradient(900px 420px at 0% 0%, rgba(79, 70, 229, .16) 0%, transparent 60%),
+    radial-gradient(700px 360px at 100% 100%, rgba(99, 102, 241, .10) 0%, transparent 55%),
+    linear-gradient(180deg, #FBFBFF 0%, #F3F4FF 100%);
 }
 .card {
   background: var(--surface);
   border-radius: 20px;
   padding: 28px;
   border: 1px solid var(--border);
-  box-shadow: var(--shadow);
+  box-shadow: none;
 }
+#auth-view { align-items: flex-start; }
 .auth-card {
-  width: 400px; max-width: 100%;
-  background: rgba(255, 255, 255, .85);
-  backdrop-filter: blur(18px);
-  border: 1px solid rgba(79, 70, 229, .2);
-  box-shadow: var(--shadow-lg);
-  padding: 36px 32px;
-  animation: rise .5s ease;
+  width: min(460px, 100%);
+  max-width: 100%;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: clamp(10px, 2dvh, 28px) 0 0;
+  margin: 0 auto;
+  animation: rise .45s ease;
+}
+.auth-brand { margin-bottom: 26px; }
+.auth-logo {
+  width: 56px; height: 56px; border-radius: 18px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 28px; margin-bottom: 18px;
+  background: linear-gradient(135deg, #EEF0FF 0%, #DDD6FE 100%);
+  color: var(--primary);
+}
+.auth-kicker {
+  margin: 0 0 8px;
+  font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
+  color: var(--primary);
 }
 .auth-card h1 {
-  text-align: center; margin: 0 0 6px; font-size: 32px; font-weight: 800;
-  background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent;
+  margin: 0;
+  font-size: clamp(32px, 7vw, 44px);
+  line-height: 1.08;
+  font-weight: 800;
+  color: var(--text);
+  background: none;
+  -webkit-text-fill-color: initial;
 }
-.auth-card h1::after {
-  content: "Share rides. Save money. Travel safe.";
-  display: block; font-size: 13px; font-weight: 500; color: var(--muted);
-  -webkit-text-fill-color: var(--muted); margin-top: 6px; letter-spacing: 0;
+.auth-subtitle {
+  margin: 12px 0 0;
+  max-width: 30ch;
+  font-size: 16px; line-height: 1.7; color: var(--muted);
 }
 
 /* ---------- Form controls ---------- */
@@ -138,6 +270,73 @@ label b { color: var(--accent); }
   border-radius: 9px; font: inherit; font-weight: 600; color: var(--muted); transition: all .2s;
 }
 .tab.active { background: var(--primary); color: var(--on-primary); box-shadow: var(--shadow-sm); }
+
+.auth-tabs {
+  margin: 0 0 22px;
+  padding: 5px;
+  gap: 4px;
+  background: #ECEEFF;
+  border-radius: 16px;
+  border: 1px solid #DDE1F5;
+}
+.auth-tabs .tab {
+  min-height: 48px;
+  border-radius: 12px;
+  font-size: 15px;
+}
+.auth-tabs .tab.active {
+  background: #FFFFFF;
+  color: var(--primary);
+  box-shadow: 0 2px 8px rgba(31,36,51,.08);
+}
+.auth-panel { width: 100%; }
+.auth-form .field-label { margin: 2px 0 8px; font-size: 13px; color: #4A5267; }
+.auth-form input, .auth-form select {
+  min-height: 52px;
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  border: 1.5px solid #D9DEEC;
+  background: rgba(255,255,255,.72);
+  font-size: 15px;
+}
+.auth-form input::placeholder { color: #8A90A2; }
+.auth-form input:focus, .auth-form select:focus {
+  background: #FFFFFF;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 4px rgba(79,70,229,.12);
+}
+.auth-submit.btn.primary {
+  min-height: 52px;
+  margin-top: 8px;
+  font-size: 16px;
+  border-radius: 14px;
+  box-shadow: none;
+}
+.auth-submit.btn.primary:hover { box-shadow: 0 10px 22px -12px rgba(67,56,202,.45); }
+.auth-error { margin: 12px 2px 0; min-height: 1.2em; }
+.auth-footnote {
+  margin: 22px 2px 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #7A8196;
+  max-width: 38ch;
+}
+.auth-switch {
+  margin: 14px 2px 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+.auth-switch-btn {
+  padding: 4px;
+  color: var(--primary);
+  font-weight: 700;
+  vertical-align: baseline;
+}
+@media (max-width: 420px) {
+  .center { padding-left: 16px; padding-right: 16px; }
+  .auth-subtitle { max-width: none; }
+}
 
 .error { color: var(--red); font-size: 13px; min-height: 1em; font-weight: 500; }
 .muted { color: var(--muted); font-size: 13px; }

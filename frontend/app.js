@@ -233,12 +233,14 @@ async function api(path, opts = {}) {
 }
 
 /* ---------------- AUTH (FR-01) ---------------- */
-$$(".tab").forEach((t) => t.onclick = () => {
-  $$(".tab").forEach((x) => x.classList.toggle("active", x === t));
-  $("#login-form").classList.toggle("hidden", t.dataset.tab !== "login");
-  $("#signup-form").classList.toggle("hidden", t.dataset.tab !== "signup");
+function setAuthTab(tabName) {
+  $$(".tab").forEach((x) => x.classList.toggle("active", x.dataset.tab === tabName));
+  $("#login-form").classList.toggle("hidden", tabName !== "login");
+  $("#signup-form").classList.toggle("hidden", tabName !== "signup");
   $("#auth-error").textContent = "";
-});
+}
+$$(".tab").forEach((t) => t.onclick = () => setAuthTab(t.dataset.tab));
+$$("[data-switch-tab]").forEach((b) => b.onclick = () => setAuthTab(b.dataset.switchTab));
 
 $("#login-form").onsubmit = async (e) => {
   e.preventDefault();
@@ -1109,6 +1111,108 @@ function cleanupCall() {
   $("#call-ui").classList.add("hidden");
 }
 
+/* ---------------- ONBOARDING (first visit only) ---------------- */
+const ONBOARDING_KEY = "varashare_onboarding_done";
+
+function initOnboarding() {
+  const view = $("#onboarding-view");
+  const track = $("#onboarding-track");
+  const viewport = $("#onboarding-viewport");
+  const dots = $$("#onboarding-dots .onboarding-dot");
+  const nextBtn = $("#onboarding-next");
+  const skipBtn = $("#onboarding-skip");
+  if (!view || !track || !viewport || !nextBtn || !skipBtn) return;
+
+  let index = 0;
+  const total = dots.length || 3;
+
+  function render() {
+    track.style.transform = `translateX(-${index * 100}%)`;
+    dots.forEach((d, i) => d.classList.toggle("active", i === index));
+    nextBtn.textContent = index === total - 1 ? "Get Started" : "Next";
+  }
+
+  function goTo(i) {
+    index = Math.max(0, Math.min(total - 1, i));
+    render();
+  }
+
+  function completeOnboarding() {
+    localStorage.setItem(ONBOARDING_KEY, "true");
+    view.classList.add("hidden");
+    $("#auth-view").classList.remove("hidden");
+  }
+
+  nextBtn.onclick = () => {
+    if (index >= total - 1) completeOnboarding();
+    else goTo(index + 1);
+  };
+  skipBtn.onclick = completeOnboarding;
+  dots.forEach((d) => d.onclick = () => goTo(Number(d.dataset.slide || 0)));
+
+  // Swipe / pointer drag support
+  let dragging = false;
+  let startX = 0;
+  let startY = 0;
+  let dx = 0;
+  let pointerId = null;
+  let locked = null; // 'h' | 'v' | null
+
+  const onDown = (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    dragging = true; locked = null; dx = 0;
+    startX = e.clientX; startY = e.clientY; pointerId = e.pointerId;
+    viewport.classList.add("dragging");
+    viewport.setPointerCapture?.(e.pointerId);
+  };
+  const onMove = (e) => {
+    if (!dragging || e.pointerId !== pointerId) return;
+    const rawDx = e.clientX - startX;
+    const rawDy = e.clientY - startY;
+    if (!locked) {
+      if (Math.abs(rawDx) < 6 && Math.abs(rawDy) < 6) return;
+      locked = Math.abs(rawDx) >= Math.abs(rawDy) ? "h" : "v";
+    }
+    if (locked === "v") return; // allow vertical page behavior, no carousel drag
+    dx = rawDx;
+    const base = -index * viewport.clientWidth;
+    track.style.transform = `translateX(${base + dx}px)`;
+    e.preventDefault();
+  };
+  const onUp = (e) => {
+    if (!dragging || (pointerId != null && e.pointerId !== pointerId)) return;
+    dragging = false;
+    viewport.classList.remove("dragging");
+    const threshold = Math.min(80, viewport.clientWidth * 0.2);
+    if (locked === "h" && Math.abs(dx) > threshold) {
+      if (dx < 0 && index < total - 1) index += 1;
+      else if (dx > 0 && index > 0) index -= 1;
+    }
+    dx = 0;
+    render();
+  };
+
+  viewport.addEventListener("pointerdown", onDown);
+  viewport.addEventListener("pointermove", onMove);
+  viewport.addEventListener("pointerup", onUp);
+  viewport.addEventListener("pointercancel", onUp);
+
+  render();
+}
+
+function startApp() {
+  // First-visit: show onboarding before login/signup. Logged-in or returning users bypass.
+  if (!token && !localStorage.getItem(ONBOARDING_KEY)) {
+    $("#auth-view").classList.add("hidden");
+    $("#onboarding-view").classList.remove("hidden");
+    initOnboarding();
+    return;
+  }
+  $("#onboarding-view")?.classList.add("hidden");
+  $("#auth-view").classList.toggle("hidden", !!token);
+  boot();
+}
+
 /* ---------------- BOOT ---------------- */
 async function boot() {
   if (!token) return;
@@ -1123,4 +1227,4 @@ async function boot() {
     connectWS();
   } catch { logout(); }
 }
-boot();
+startApp();

@@ -7,37 +7,212 @@
   <meta name="theme-color" content="#4338CA" />
   <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
-  <link rel="stylesheet" href="style.css?v=19" />
+  <link rel="stylesheet" href="style.css?v=22" />
 </head>
 <body>
-  <!-- AUTH -->
-  <section id="auth-view" class="center">
-    <div class="card auth-card">
-      <h1>🚗 VaraShare</h1>
-      <div class="tabs">
-        <button class="tab active" data-tab="login">Log in</button>
-        <button class="tab" data-tab="signup">Sign up</button>
+  <!-- ONBOARDING (first visit only) -->
+  <section id="onboarding-view" class="center hidden" aria-label="Welcome to VaraShare">
+    <div class="onboarding-card">
+      <div class="onboarding-top">
+        <div class="onboarding-brand">🚗 VaraShare</div>
+        <button class="btn-link" id="onboarding-skip" type="button">Skip</button>
       </div>
-      <form id="login-form">
-        <input name="email" type="email" placeholder="Email" required />
-        <input name="password" type="password" placeholder="Password" required />
-        <button class="btn primary">Log in</button>
-      </form>
-      <form id="signup-form" class="hidden">
-        <input name="name" placeholder="Full name" required />
-        <input name="email" type="email" placeholder="Email" required />
-        <input name="phone" type="tel" placeholder="Phone number (e.g. +8801...)" required minlength="7" maxlength="20" pattern="^\+?[0-9\s\-()]{7,20}$" />
-        <input name="password" type="password" placeholder="Password (min 6)" minlength="6" required />
-        <select name="gender" required>
-          <option value="">Select gender *</option>
-          <option value="male">Male</option>
-          <option value="female">Female</option>
-          <option value="other">Other</option>
-          <option value="prefer_not_to_say">Prefer not to say</option>
-        </select>
-        <button class="btn primary">Create account</button>
-      </form>
-      <p id="auth-error" class="error"></p>
+
+      <div class="onboarding-viewport" id="onboarding-viewport">
+        <div class="onboarding-track" id="onboarding-track">
+          <article class="onboarding-slide">
+            <div class="onboarding-illust" aria-hidden="true">
+              <svg viewBox="0 0 220 180" xmlns="http://www.w3.org/2000/svg" role="img">
+                <defs>
+                  <linearGradient id="obg1" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#EEF0FF"/>
+                    <stop offset="100%" stop-color="#DDD6FE"/>
+                  </linearGradient>
+                </defs>
+                <rect x="10" y="20" width="200" height="140" rx="24" fill="url(#obg1)"/>
+                <path d="M45 125 C70 95, 95 110, 120 82 S170 55, 185 48" fill="none" stroke="#C7D2FE" stroke-width="6" stroke-linecap="round"/>
+                <path d="M45 125 C70 95, 95 110, 120 82 S170 55, 185 48" fill="none" stroke="#4F46E5" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="8 7"/>
+                <circle cx="45" cy="125" r="9" fill="#FFFFFF" stroke="#4F46E5" stroke-width="3"/>
+                <circle cx="45" cy="125" r="3" fill="#4F46E5"/>
+                <g transform="translate(170 33)">
+                  <path d="M15 32s-13-11.2-13-19a13 13 0 1 1 26 0c0 7.8-13 19-13 19z" fill="#4F46E5"/>
+                  <circle cx="15" cy="13" r="5.5" fill="#FFFFFF"/>
+                </g>
+                <g transform="translate(92 68)">
+                  <rect x="0" y="18" width="54" height="20" rx="8" fill="#4338CA"/>
+                  <path d="M8 18 L14 6 H40 L46 18 Z" fill="#6366F1"/>
+                  <rect x="16" y="9" width="9" height="7" rx="2" fill="#E0E7FF"/>
+                  <rect x="28" y="9" width="9" height="7" rx="2" fill="#E0E7FF"/>
+                  <circle cx="13" cy="40" r="6" fill="#1F2433"/>
+                  <circle cx="13" cy="40" r="2.5" fill="#9CA3AF"/>
+                  <circle cx="41" cy="40" r="6" fill="#1F2433"/>
+                  <circle cx="41" cy="40" r="2.5" fill="#9CA3AF"/>
+                </g>
+                <g transform="translate(152 118)" fill="#4338CA">
+                  <circle cx="8" cy="8" r="2.5"/><circle cx="16" cy="8" r="2.5"/><circle cx="24" cy="8" r="2.5"/>
+                  <circle cx="8" cy="16" r="2.5"/><circle cx="16" cy="16" r="2.5"/><circle cx="24" cy="16" r="2.5"/>
+                </g>
+                <path d="M30 52h26M30 60h16" stroke="#A5B4FC" stroke-width="3" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <p class="onboarding-kicker">Plan your commute</p>
+            <h2>Share &amp; Schedule Routes</h2>
+            <p class="onboarding-desc">Post your daily route in seconds, save your regular schedule, and find people heading the same way.</p>
+          </article>
+
+          <article class="onboarding-slide">
+            <div class="onboarding-illust" aria-hidden="true">
+              <svg viewBox="0 0 220 180" xmlns="http://www.w3.org/2000/svg" role="img">
+                <defs>
+                  <linearGradient id="obg2" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#EEF2FF"/>
+                    <stop offset="100%" stop-color="#E0E7FF"/>
+                  </linearGradient>
+                </defs>
+                <rect x="10" y="20" width="200" height="140" rx="24" fill="url(#obg2)"/>
+                <circle cx="110" cy="92" r="48" fill="none" stroke="#C7D2FE" stroke-width="2"/>
+                <circle cx="110" cy="92" r="30" fill="none" stroke="#C7D2FE" stroke-width="2"/>
+                <circle cx="110" cy="92" r="12" fill="#4F46E5" fill-opacity="0.12" stroke="#4F46E5" stroke-width="2"/>
+                <circle cx="110" cy="92" r="4" fill="#4F46E5"/>
+                <g transform="translate(58 44)">
+                  <path d="M14 30s-12-10.4-12-17.5a12 12 0 1 1 24 0C26 19.6 14 30 14 30z" fill="#818CF8"/>
+                  <circle cx="14" cy="12.5" r="5" fill="#FFFFFF"/>
+                </g>
+                <g transform="translate(140 108)">
+                  <path d="M14 30s-12-10.4-12-17.5a12 12 0 1 1 24 0C26 19.6 14 30 14 30z" fill="#4338CA"/>
+                  <circle cx="14" cy="12.5" r="5" fill="#FFFFFF"/>
+                </g>
+                <path d="M79 72 L140 121" stroke="#4F46E5" stroke-width="2.5" stroke-dasharray="5 5" stroke-linecap="round"/>
+                <g transform="translate(136 40)">
+                  <rect x="0" y="0" width="54" height="34" rx="12" fill="#FFFFFF" stroke="#C7D2FE" stroke-width="1.5"/>
+                  <path d="M12 34 L18 42 L28 34" fill="#FFFFFF" stroke="#C7D2FE" stroke-width="1.5"/>
+                  <path d="M12 34 H28" stroke="#FFFFFF" stroke-width="2"/>
+                  <path d="M14 13h26M14 20h16" stroke="#818CF8" stroke-width="2.2" stroke-linecap="round"/>
+                </g>
+                <g transform="translate(28 122)">
+                  <circle cx="16" cy="10" r="7" fill="#C7D2FE"/>
+                  <path d="M4 34a12 12 0 0 1 24 0" fill="#C7D2FE"/>
+                </g>
+                <g transform="translate(44 128)">
+                  <circle cx="16" cy="10" r="7" fill="#A5B4FC"/>
+                  <path d="M4 34a12 12 0 0 1 24 0" fill="#A5B4FC"/>
+                </g>
+              </svg>
+            </div>
+            <p class="onboarding-kicker">Find your match</p>
+            <h2>Match &amp; Connect</h2>
+            <p class="onboarding-desc">See nearby riders on the interactive map and send or accept ride requests easily.</p>
+          </article>
+
+          <article class="onboarding-slide">
+            <div class="onboarding-illust" aria-hidden="true">
+              <svg viewBox="0 0 220 180" xmlns="http://www.w3.org/2000/svg" role="img">
+                <defs>
+                  <linearGradient id="obg3" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#ECFDF5"/>
+                    <stop offset="100%" stop-color="#DDD6FE"/>
+                  </linearGradient>
+                </defs>
+                <rect x="10" y="20" width="200" height="140" rx="24" fill="url(#obg3)"/>
+                <g transform="translate(40 52)">
+                  <circle cx="18" cy="12" r="9" fill="#C7D2FE"/>
+                  <path d="M2 42a16 16 0 0 1 32 0" fill="#C7D2FE"/>
+                </g>
+                <g transform="translate(140 52)">
+                  <circle cx="18" cy="12" r="9" fill="#A5B4FC"/>
+                  <path d="M2 42a16 16 0 0 1 32 0" fill="#A5B4FC"/>
+                </g>
+                <path d="M78 78 L98 92 M142 78 L122 92" stroke="#818CF8" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="4 4"/>
+                <g transform="translate(82 56)">
+                  <circle cx="28" cy="28" r="30" fill="#FFFFFF" stroke="#4F46E5" stroke-width="2.5"/>
+                  <circle cx="28" cy="28" r="24" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="1.5"/>
+                  <text x="28" y="35" text-anchor="middle" font-size="24" font-family="Arial, sans-serif" font-weight="700" fill="#4338CA">৳</text>
+                </g>
+                <g transform="translate(146 112)">
+                  <circle cx="18" cy="18" r="18" fill="#4F46E5"/>
+                  <path d="M12 18l4 4 8-9" fill="none" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                </g>
+                <g transform="translate(30 122)">
+                  <path d="M0 10h38" stroke="#86EFAC" stroke-width="3" stroke-linecap="round"/>
+                  <path d="M32 4l6 6-6 6" fill="none" stroke="#86EFAC" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+                </g>
+                <text x="110" y="152" text-anchor="middle" font-size="11" font-family="Arial, sans-serif" font-weight="700" fill="#6366F1">SPLIT &amp; SAVE</text>
+              </svg>
+            </div>
+            <p class="onboarding-kicker">Travel smarter</p>
+            <h2>Split the Fare</h2>
+            <p class="onboarding-desc">Save money and commute smarter by sharing ride costs together.</p>
+          </article>
+        </div>
+      </div>
+
+      <div class="onboarding-footer">
+        <div class="onboarding-dots" id="onboarding-dots" aria-label="Slide position">
+          <button class="onboarding-dot active" data-slide="0" aria-label="Slide 1"></button>
+          <button class="onboarding-dot" data-slide="1" aria-label="Slide 2"></button>
+          <button class="onboarding-dot" data-slide="2" aria-label="Slide 3"></button>
+        </div>
+        <button class="btn primary onboarding-next" id="onboarding-next" type="button">Next</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- AUTH -->
+  <section id="auth-view" class="center hidden">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="auth-logo" aria-hidden="true">🚗</div>
+        <p class="auth-kicker">Welcome to VaraShare</p>
+        <h1>Share rides. Save money.</h1>
+        <p class="auth-subtitle">Commute smarter with people heading your way.</p>
+      </div>
+
+      <div class="tabs auth-tabs" role="tablist" aria-label="Authentication">
+        <button class="tab active" data-tab="login" type="button">Log in</button>
+        <button class="tab" data-tab="signup" type="button">Sign up</button>
+      </div>
+
+      <div class="auth-panel">
+        <form id="login-form" class="auth-form">
+          <label class="field-label" for="login-email">Email</label>
+          <input id="login-email" name="email" type="email" placeholder="you@example.com" autocomplete="email" required />
+
+          <label class="field-label" for="login-password">Password</label>
+          <input id="login-password" name="password" type="password" placeholder="Enter your password" autocomplete="current-password" required />
+
+          <button class="btn primary auth-submit" type="submit">Log in</button>
+          <p class="auth-switch">New here? <button type="button" class="btn-link auth-switch-btn" data-switch-tab="signup">Create an account</button></p>
+        </form>
+
+        <form id="signup-form" class="auth-form hidden">
+          <label class="field-label" for="signup-name">Full name</label>
+          <input id="signup-name" name="name" placeholder="Your full name" autocomplete="name" required />
+
+          <label class="field-label" for="signup-email">Email</label>
+          <input id="signup-email" name="email" type="email" placeholder="you@example.com" autocomplete="email" required />
+
+          <label class="field-label" for="signup-phone">Phone number</label>
+          <input id="signup-phone" name="phone" type="tel" placeholder="e.g. +8801..." autocomplete="tel" required minlength="7" maxlength="20" pattern="^\+?[0-9\s\-()]{7,20}$" />
+
+          <label class="field-label" for="signup-password">Password</label>
+          <input id="signup-password" name="password" type="password" placeholder="At least 6 characters" autocomplete="new-password" minlength="6" required />
+
+          <label class="field-label" for="signup-gender">Gender</label>
+          <select id="signup-gender" name="gender" required>
+            <option value="">Select gender *</option>
+            <option value="male">Male</option>
+            <option value="female">Female</option>
+            <option value="other">Other</option>
+            <option value="prefer_not_to_say">Prefer not to say</option>
+          </select>
+
+          <button class="btn primary auth-submit" type="submit">Create account</button>
+          <p class="auth-switch">Already have an account? <button type="button" class="btn-link auth-switch-btn" data-switch-tab="login">Log in</button></p>
+        </form>
+      </div>
+
+      <p id="auth-error" class="error auth-error" aria-live="polite"></p>
+      <p class="auth-footnote">By continuing, you agree to share rides responsibly with the VaraShare community.</p>
     </div>
   </section>
 
@@ -219,7 +394,7 @@
   <div id="toast"></div>
 
   <script src="vendor/leaflet/leaflet.js"></script>
-  <script src="app.js?v=19"></script>
+  <script src="app.js?v=22"></script>
   <script>if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js");</script>
 </body>
 </html>
