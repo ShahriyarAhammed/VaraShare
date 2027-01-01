@@ -718,9 +718,32 @@ map.on("click", async (e) => {
   };
 });
 
-["start", "end"].forEach((w) => $(`#${w}-radius`).oninput = (e) => {
-  $(`#${w}-radius-val`).textContent = e.target.value; drawRadius();
-});
+function syncRangeFill(input) {
+  if (!input) return;
+  const min = Number(input.min || 0);
+  const max = Number(input.max || 100);
+  const val = Number(input.value || 0);
+  const pct = ((val - min) / (max - min || 1)) * 100;
+  input.style.setProperty("--range-pct", pct + "%");
+}
+
+function initRangeSliders() {
+  ["start", "end"].forEach((w) => {
+    const input = $(`#${w}-radius`);
+    const out = $(`#${w}-radius-val`);
+    if (!input) return;
+    const update = () => {
+      if (out) out.textContent = input.value;
+      syncRangeFill(input);
+      drawRadius();
+    };
+    input.addEventListener("input", update);
+    // initialize fill for default value
+    if (out) out.textContent = input.value;
+    syncRangeFill(input);
+  });
+}
+initRangeSliders();
 
 function drawRadius() {
   radiusCircles.forEach((c) => map.removeLayer(c)); radiusCircles = [];
@@ -799,7 +822,12 @@ async function selectRide(id) {
   selectedRide = id;
   const ride = myRides.find((r) => r.id === id);
   if (ride) {
-    ["start", "end"].forEach((w) => { $(`#${w}-radius`).value = ride[`${w}_radius_km`]; $(`#${w}-radius-val`).textContent = ride[`${w}_radius_km`]; });
+    ["start", "end"].forEach((w) => {
+      const input = $(`#${w}-radius`);
+      input.value = ride[`${w}_radius_km`];
+      $(`#${w}-radius-val`).textContent = ride[`${w}_radius_km`];
+      syncRangeFill(input);
+    });
     $("#gender-pref").value = ride.gender_pref;
     points.start = null; points.end = null;
     setPoint("start", ride.start_lat, ride.start_lng, ride.start_name);

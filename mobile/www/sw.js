@@ -1,6 +1,7 @@
 // Minimal service worker so the web app is installable (PWA). Network-first, no API caching.
-const CACHE = "varashare-v22";
-const ASSETS = ["/", "/index.html", "/style.css", "/app.js", "/manifest.json", "/icon.svg",
+const CACHE = "varashare-v26";
+const ASSETS = ["/", "/index.html", "/style.css", "/app.js", "/manifest.json",
+  "/brand-logo.png", "/icon-192.png", "/icon-512.png", "/favicon.png", "/apple-touch-icon.png",
   "/vendor/leaflet/leaflet.js", "/vendor/leaflet/leaflet.css"];
 
 self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS))));

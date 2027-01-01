@@ -5,16 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>VaraShare — Ride Sharing</title>
   <meta name="theme-color" content="#4338CA" />
+  <link rel="icon" type="image/png" href="favicon.png" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
-  <link rel="stylesheet" href="style.css?v=22" />
+  <link rel="stylesheet" href="style.css?v=26" />
 </head>
 <body>
   <!-- ONBOARDING (first visit only) -->
   <section id="onboarding-view" class="center hidden" aria-label="Welcome to VaraShare">
     <div class="onboarding-card">
       <div class="onboarding-top">
-        <div class="onboarding-brand">🚗 VaraShare</div>
+        <div class="onboarding-brand">
+          <img class="brand-mark" src="brand-logo.png" alt="VaraShare logo" />
+          <span>VaraShare</span>
+        </div>
         <button class="btn-link" id="onboarding-skip" type="button">Skip</button>
       </div>
 
@@ -161,7 +166,7 @@
   <section id="auth-view" class="center hidden">
     <div class="auth-card">
       <div class="auth-brand">
-        <div class="auth-logo" aria-hidden="true">🚗</div>
+        <img class="auth-logo" src="brand-logo.png" alt="VaraShare logo" />
         <p class="auth-kicker">Welcome to VaraShare</p>
         <h1>Share rides. Save money.</h1>
         <p class="auth-subtitle">Commute smarter with people heading your way.</p>
@@ -219,7 +224,7 @@
   <!-- APP -->
   <section id="app-view" class="hidden">
     <header class="app-header">
-      <strong>🚗 VaraShare</strong>
+      <strong class="app-brand"><img class="brand-mark" src="brand-logo.png" alt="" aria-hidden="true" /><span>VaraShare</span></strong>
       <nav class="desktop-nav">
         <button class="nav active" data-view="post">Post Route</button>
         <button class="nav" data-view="requests">Requests<span class="nav-badge hidden" aria-label="Unread requests"></span></button>
@@ -245,20 +250,48 @@
             <input id="start-input" placeholder="Search a place…" autocomplete="off" />
             <ul class="suggestions" id="start-sugg"></ul>
           </div>
-          <button class="btn small ghost" data-pick="start">📍 Choose on Map</button>
+          <button class="btn small ghost pick-map-btn" data-pick="start" type="button">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 22s-7-5.4-7-11.2a7 7 0 1 1 14 0C19 16.6 12 22 12 22z"/>
+              <circle cx="12" cy="10" r="2.7"/>
+            </svg>
+            <span>Choose on Map</span>
+          </button>
 
           <label>Destination</label>
           <div class="search">
             <input id="end-input" placeholder="Search a place…" autocomplete="off" />
             <ul class="suggestions" id="end-sugg"></ul>
           </div>
-          <button class="btn small ghost" data-pick="end">📍 Choose on Map</button>
+          <button class="btn small ghost pick-map-btn" data-pick="end" type="button">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 22s-7-5.4-7-11.2a7 7 0 1 1 14 0C19 16.6 12 22 12 22z"/>
+              <circle cx="12" cy="10" r="2.7"/>
+            </svg>
+            <span>Choose on Map</span>
+          </button>
 
-          <label>🟢 Starting point search radius: <b id="start-radius-val">2</b> km</label>
-          <input type="range" id="start-radius" min="0.5" max="20" step="0.5" value="2" />
+          <div class="radius-group">
+            <div class="radius-head">
+              <label class="radius-label" for="start-radius">
+                <span class="radius-dot start" aria-hidden="true"></span>
+                <span>Starting point search radius</span>
+              </label>
+              <span class="radius-value"><span id="start-radius-val">2</span> km</span>
+            </div>
+            <input type="range" id="start-radius" min="0.5" max="20" step="0.5" value="2" />
+          </div>
 
-          <label>🔴 Destination search radius: <b id="end-radius-val">2</b> km</label>
-          <input type="range" id="end-radius" min="0.5" max="20" step="0.5" value="2" />
+          <div class="radius-group">
+            <div class="radius-head">
+              <label class="radius-label" for="end-radius">
+                <span class="radius-dot end" aria-hidden="true"></span>
+                <span>Destination search radius</span>
+              </label>
+              <span class="radius-value"><span id="end-radius-val">2</span> km</span>
+            </div>
+            <input type="range" id="end-radius" min="0.5" max="20" step="0.5" value="2" />
+          </div>
 
           <label>Ride-sharing preference</label>
           <select id="gender-pref">
@@ -394,7 +427,7 @@
   <div id="toast"></div>
 
   <script src="vendor/leaflet/leaflet.js"></script>
-  <script src="app.js?v=22"></script>
+  <script src="app.js?v=26"></script>
   <script>if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js");</script>
 </body>
 </html>
